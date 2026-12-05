@@ -1,0 +1,140 @@
+@startuml
+title 4.1 SaigonBite Package Diagram (Layers & Subsystems)\nAuthor: Phi - 524K0008
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam linetype ortho
+skinparam defaultFontName Arial
+
+package "view (UI Layer)" as L_VIEW #EFF6FF {
+  package "ordering.view" as V_ORD {
+    class PlaceOrderView <<view>>
+    class IncomingOrderView <<view>>
+  }
+  package "kitchen.view" as V_KIT {
+    class OrderPreparationView <<view>>
+  }
+  package "delivery.view" as V_DEL {
+    class DeliverOrderView <<view>>
+  }
+  package "catalogue.view" as V_CAT {
+    class CatalogueManagementView <<view>>
+  }
+  package "reporting.view" as V_REP {
+    class ManagementReportView <<view>>
+  }
+}
+
+package "controller (Application & DTO Layer)" as L_CTRL #F0FDF4 {
+  package "ordering.controller" as C_ORD {
+    class PlaceOrderController <<controller>>
+    class IncomingOrderController <<controller>>
+  }
+  package "kitchen.controller" as C_KIT {
+    class OrderPreparationController <<controller>>
+  }
+  package "delivery.controller" as C_DEL {
+    class DeliverOrderController <<controller>>
+  }
+  package "catalogue.controller" as C_CAT {
+    class CatalogueManagementController <<controller>>
+  }
+  package "reporting.controller" as C_REP {
+    class ManagementReportController <<controller>>
+  }
+}
+
+package "domain (Business Entities & Rules)" as L_DOM #FEFCE8 {
+  package "ordering.domain" as D_ORD {
+    class Customer <<abstract>>
+    class LocalCustomer
+    class ForeignTourist
+    class DeliveryAddress
+    class Order
+    class OrderItem
+    class Voucher
+    class Payment
+  }
+  package "kitchen.domain" as D_KIT {
+    class KitchenStaff
+    class StockIssue
+  }
+  package "delivery.domain" as D_DEL {
+    class Shipper
+    class Delivery
+  }
+  package "catalogue.domain" as D_CAT {
+    class Admin
+    class Hub
+    class Brand
+    class MenuItem
+    class HubMenuItem
+  }
+  package "reporting.domain" as D_REP {
+    class ItemRefund
+  }
+}
+
+package "dataaccess (Repositories & Persistence)" as L_DATA #FAF5FF {
+  interface UnitOfWork
+  package "ordering.dataaccess" as DA_ORD {
+    class OrderRepository <<repository>>
+    class VoucherRepository <<repository>>
+    class PaymentRepository <<repository>>
+  }
+  package "kitchen.dataaccess" as DA_KIT {
+    class StockIssueRepository <<repository>>
+  }
+  package "delivery.dataaccess" as DA_DEL {
+    class DeliveryRepository <<repository>>
+  }
+  package "catalogue.dataaccess" as DA_CAT {
+    class HubRepository <<repository>>
+    class BrandRepository <<repository>>
+    class MenuItemRepository <<repository>>
+    class HubMenuItemRepository <<repository>>
+    class OrderItemRepository <<repository>>
+  }
+}
+
+package "External Service Ports" as L_PORT #F8FAFC {
+  interface DistanceCalculationGateway
+  interface OnlinePaymentGateway
+  interface OrderNotificationGateway
+  interface RefundGateway
+  interface HubOrderingGateway
+  interface ShipperDispatchGateway
+  interface OfficeReviewGateway
+  interface DeliveryNotificationGateway
+}
+
+V_ORD ..> C_ORD
+V_KIT ..> C_KIT
+V_DEL ..> C_DEL
+V_CAT ..> C_CAT
+V_REP ..> C_REP
+
+C_ORD ..> D_ORD
+C_ORD ..> DA_ORD
+C_ORD ..> L_PORT
+
+C_KIT ..> D_KIT
+C_KIT ..> D_ORD
+C_KIT ..> DA_KIT
+C_KIT ..> L_PORT
+
+C_DEL ..> D_DEL
+C_DEL ..> D_ORD
+C_DEL ..> DA_DEL
+C_DEL ..> L_PORT
+
+C_CAT ..> D_CAT
+C_CAT ..> DA_CAT
+
+C_REP ..> D_REP : <<read-only>>
+C_REP ..> D_ORD : <<read-only>>
+C_REP ..> DA_ORD : <<read-only>>
+C_REP ..> DA_DEL : <<read-only>>
+C_REP ..> DA_CAT : <<read-only>>
+
+L_DATA ..> L_DOM : maps & persists
+@enduml

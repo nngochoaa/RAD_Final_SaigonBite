@@ -1,0 +1,88 @@
+<mxfile host="app.diagrams.net" modified="2026-12-05T06:00:00.000Z" agent="SaigonBite" version="24.7.0">
+  <diagram id="pkg-diagram" name="Package Diagram - 4.1">
+    <mxGraphModel dx="1420" dy="920" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="960" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="4.1 SaigonBite Package Diagram (4 Layers x 5 Subsystems) | Author: Phi - 524K0008" style="text;html=1;fontSize=16;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="220" y="15" width="960" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="layer-view" value="view (UI Layer)" style="swimlane;startSize=28;fillColor=#eff6ff;strokeColor=#3b82f6;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="70" width="1320" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="v-ord" value="ordering.view&#xa;- PlaceOrderView&#xa;- IncomingOrderView" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#60a5fa;" vertex="1" parent="layer-view">
+          <mxGeometry x="20" y="42" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="v-kit" value="kitchen.view&#xa;- OrderPreparationView" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#60a5fa;" vertex="1" parent="layer-view">
+          <mxGeometry x="280" y="42" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="v-del" value="delivery.view&#xa;- DeliverOrderView" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#60a5fa;" vertex="1" parent="layer-view">
+          <mxGeometry x="540" y="42" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="v-cat" value="catalogue.view&#xa;- CatalogueManagementView" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#60a5fa;" vertex="1" parent="layer-view">
+          <mxGeometry x="800" y="42" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="v-rep" value="reporting.view&#xa;- ManagementReportView" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#60a5fa;" vertex="1" parent="layer-view">
+          <mxGeometry x="1060" y="42" width="230" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="layer-ctrl" value="controller (Application &amp; DTO Layer)" style="swimlane;startSize=28;fillColor=#f0fdf4;strokeColor=#22c55e;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="250" width="1320" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="c-ord" value="ordering.controller&#xa;- PlaceOrderController&#xa;- IncomingOrderController" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4ade80;" vertex="1" parent="layer-ctrl">
+          <mxGeometry x="20" y="42" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="c-kit" value="kitchen.controller&#xa;- OrderPreparationController" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4ade80;" vertex="1" parent="layer-ctrl">
+          <mxGeometry x="280" y="42" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="c-del" value="delivery.controller&#xa;- DeliverOrderController" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4ade80;" vertex="1" parent="layer-ctrl">
+          <mxGeometry x="540" y="42" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="c-cat" value="catalogue.controller&#xa;- CatalogueManagementController" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4ade80;" vertex="1" parent="layer-ctrl">
+          <mxGeometry x="800" y="42" width="230" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="c-rep" value="reporting.controller&#xa;- ManagementReportController" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#4ade80;" vertex="1" parent="layer-ctrl">
+          <mxGeometry x="1060" y="42" width="230" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="layer-dom" value="domain (Entities &amp; Business Rules)" style="swimlane;startSize=28;fillColor=#fefce8;strokeColor=#eab308;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="430" width="1320" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="d-ord" value="ordering.domain&#xa;Customer, LocalCustomer, ForeignTourist,&#xa;DeliveryAddress, Order, OrderItem,&#xa;Voucher, Payment" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#facc15;" vertex="1" parent="layer-dom">
+          <mxGeometry x="20" y="42" width="230" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="d-kit" value="kitchen.domain&#xa;KitchenStaff, StockIssue,&#xa;OrderStatus, ReviewStatus" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#facc15;" vertex="1" parent="layer-dom">
+          <mxGeometry x="280" y="42" width="230" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="d-del" value="delivery.domain&#xa;Shipper, Delivery,&#xa;DeliveryStatus" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#facc15;" vertex="1" parent="layer-dom">
+          <mxGeometry x="540" y="42" width="230" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="d-cat" value="catalogue.domain&#xa;Admin, Hub, Brand,&#xa;MenuItem, HubMenuItem" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#facc15;" vertex="1" parent="layer-dom">
+          <mxGeometry x="800" y="42" width="230" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="d-rep" value="reporting.domain&#xa;ItemRefund + Read-Only Queries&#xa;on Order, Hub, Delivery, Payment" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#facc15;" vertex="1" parent="layer-dom">
+          <mxGeometry x="1060" y="42" width="230" height="110" as="geometry" />
+        </mxCell>
+
+        <mxCell id="layer-data" value="dataaccess (Repositories, UnitOfWork &amp; External Service Ports)" style="swimlane;startSize=28;fillColor=#faf5ff;strokeColor=#a855f7;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="630" width="1320" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="da-ord" value="ordering.dataaccess&#xa;OrderRepository, VoucherRepository,&#xa;PaymentRepository, UnitOfWork" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#c084fc;" vertex="1" parent="layer-data">
+          <mxGeometry x="20" y="42" width="230" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="da-kit" value="kitchen.dataaccess&#xa;StockIssueRepository,&#xa;UnitOfWork" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#c084fc;" vertex="1" parent="layer-data">
+          <mxGeometry x="280" y="42" width="230" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="da-del" value="delivery.dataaccess&#xa;DeliveryRepository,&#xa;PaymentRepository, UnitOfWork" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#c084fc;" vertex="1" parent="layer-data">
+          <mxGeometry x="540" y="42" width="230" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="da-cat" value="catalogue.dataaccess&#xa;HubRepository, BrandRepository,&#xa;MenuItemRepository, HubMenuItemRepository" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#c084fc;" vertex="1" parent="layer-data">
+          <mxGeometry x="800" y="42" width="230" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="da-port" value="External Service Ports&#xa;OnlinePaymentGateway, RefundGateway,&#xa;DistanceCalculationGateway, NotificationGateways" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#94a3b8;" vertex="1" parent="layer-data">
+          <mxGeometry x="1060" y="42" width="230" height="115" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

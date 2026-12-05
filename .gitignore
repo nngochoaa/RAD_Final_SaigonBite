@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# SQLite runtime database (generated locally from schema.sql + seed.sql)
+database/*.db
+database/*.sqlite
+database/*.sqlite3
+
+# OS & IDE
+.DS_Store
+.vscode/
+.idea/
+*.swp

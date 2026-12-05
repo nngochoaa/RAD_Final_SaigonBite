@@ -1,0 +1,179 @@
+@startuml
+title 4.1 Subsystem Design Classes Overview (Ordering, Kitchen, Delivery, Catalogue, Reporting)\nAuthor: Phi - 524K0008
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+
+package "Subsystem: Ordering (UC1 & UC2)" #EFF6FF {
+  class PlaceOrderView <<view>>
+  class IncomingOrderView <<view>>
+  class PlaceOrderController <<controller>> {
+    +selectHubAndLoadMenu()
+    +addItemToCart()
+    +setDeliveryAddress()
+    +applyVoucher()
+    +selectPaymentMethod()
+    +confirmOrder()
+  }
+  class IncomingOrderController <<controller>> {
+    +openIncomingOrdersQueue()
+    +selectOrder()
+    +acceptOrder()
+    +rejectOrder()
+  }
+  abstract class Customer {
+    -customerId: UUID
+    -fullName: String
+    -preferredLanguage: String
+    +getAllowedPaymentMethods()
+  }
+  class LocalCustomer extends Customer
+  class ForeignTourist extends Customer
+  class Order {
+    -orderId: UUID
+    -status: OrderStatus
+    -totalAmount: Currency
+    +accept()
+    +reject()
+    +canTransitionTo()
+  }
+  class OrderItem {
+    -orderItemId: UUID
+    -quantity: Integer
+    -unitPriceAtOrder: Decimal
+    -allocatedDiscount: Decimal
+  }
+  class Voucher {
+    -code: String
+    -discountType: DiscountType
+    +validateEligibility()
+    +calculateDiscount()
+  }
+  class Payment {
+    -paymentId: UUID
+    -method: PaymentMethod
+    -status: PaymentStatus
+    -amountDue: Decimal
+  }
+  PlaceOrderView --> PlaceOrderController
+  IncomingOrderView --> IncomingOrderController
+  Customer "1" --> "0..*" Order
+  Order "1" *-- "1..*" OrderItem
+  Order "1" --> "0..1" Voucher
+  Order "1" -- "1" Payment
+}
+
+package "Subsystem: Kitchen (UC3)" #F0FDF4 {
+  class OrderPreparationView <<view>>
+  class OrderPreparationController <<controller>> {
+    +openActiveOrdersQueue()
+    +startPreparation()
+    +markOrderReady()
+    +flagOrderForReview()
+  }
+  class KitchenStaff {
+    -staffId: UUID
+    -fullName: String
+    +getAssignedHubId()
+    +reportStockIssue()
+  }
+  class StockIssue {
+    -issueId: UUID
+    -reason: String
+    -reviewStatus: ReviewStatus
+    +isOpen()
+  }
+  OrderPreparationView --> OrderPreparationController
+  KitchenStaff "1" --> "0..*" StockIssue
+  OrderItem "1" --> "0..*" StockIssue
+}
+
+package "Subsystem: Delivery (UC4)" #FEFCE8 {
+  class DeliverOrderView <<view>>
+  class DeliverOrderController <<controller>> {
+    +openAssignedReadyOrders()
+    +confirmPickup()
+    +recordCODCollection()
+    +confirmDelivery()
+    +reportFailedDelivery()
+  }
+  class Shipper {
+    -shipperId: UUID
+    -fullName: String
+    -phoneNumber: String
+  }
+  class Delivery {
+    -deliveryId: UUID
+    -status: DeliveryStatus
+    -contactAttempts: Integer
+    +recordPickup()
+    +recordDelivery()
+    +recordFailure()
+  }
+  DeliverOrderView --> DeliverOrderController
+  Shipper "1" --> "0..*" Delivery
+  Order "1" -- "0..1" Delivery
+}
+
+package "Subsystem: Catalogue (UC5)" #FDF2F8 {
+  class CatalogueManagementView <<view>>
+  class CatalogueManagementController <<controller>> {
+    +openCatalogueDashboard()
+    +saveBrand()
+    +saveMenuItem()
+    +assignItemsToHub()
+    +deleteOrArchiveBrand()
+    +deleteOrArchiveMenuItem()
+  }
+  class Admin {
+    -adminId: UUID
+    -fullName: String
+  }
+  class Brand {
+    -brandId: UUID
+    -name: String
+    -isArchived: Boolean
+  }
+  class MenuItem {
+    -menuItemId: UUID
+    -name: String
+    -basePrice: Decimal
+    -isArchived: Boolean
+  }
+  class Hub {
+    -hubId: UUID
+    -name: String
+    -capacityLimit: Integer
+    -maxDeliveryDistanceKm: Decimal
+    +isAcceptingOrders()
+  }
+  class HubMenuItem {
+    -availability: ItemAvailability
+    -updatedAt: DateTime
+    +isAvailable()
+  }
+  CatalogueManagementView --> CatalogueManagementController
+  Admin "1" --> "0..*" Brand
+  Admin "1" --> "0..*" MenuItem
+  Brand "1" --> "0..*" MenuItem
+  Hub "1" --> "0..*" HubMenuItem
+  MenuItem "1" --> "0..*" HubMenuItem
+}
+
+package "Subsystem: Reporting (UC6)" #FAF5FF {
+  class ManagementReportView <<view>>
+  class ManagementReportController <<controller>> {
+    +generateSalesReport()
+    +generateHubWorkloadReport()
+    +generateDeliveryPerformanceReport()
+  }
+  class ItemRefund {
+    -refundId: UUID
+    -amount: Decimal
+    -recordedAt: DateTime
+    -reason: String
+  }
+  ManagementReportView --> ManagementReportController
+  OrderItem "1" --> "0..*" ItemRefund
+}
+@enduml
