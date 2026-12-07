@@ -1,15 +1,16 @@
-"""Service - Kitchen (prepare an order and mark it ready)."""
+"""Service - Kitchen (prepare an order and mark it ready; keep the hub's dish availability up to date)."""
 
 from __future__ import annotations
 
+from itertools import groupby
 from typing import Dict
 
-from modules.catalogue.crud import HubRepository
-from modules.kitchen.crud import StockIssueRepository
+from modules.catalogue.crud import HubMenuItemRepository, HubRepository
+from modules.kitchen.crud import KitchenStaffRepository, StockIssueRepository
 from modules.ordering.crud import OrderRepository
 from infrastructure.database.connection import UnitOfWork
-from shared.common import vn_now
-from shared.enums import OrderStatus
+from shared.common import DomainError, vn_now
+from shared.enums import ItemAvailability, OrderStatus
 
 from modules.ordering.service import load_order_for_staff, staff_queue
 
@@ -24,13 +25,15 @@ class OrderPreparationController:
 
     def get_queue(self, staff_id: str) -> Dict:
         data = staff_queue(staff_id, [OrderStatus.ACCEPTED.value, OrderStatus.PREPARING.value])
-        data["open_stock_issues"] = []
         if data["staff"]:
-            hub_id = data["staff"]["hub_id"]
-            paused = self.stock_issues.paused_order_ids(hub_id)
+            issues = {i["order_id"]: i for i in self.stock_issues.find_open(data["staff"]["hub_id"])}
             for order in data["orders"]:
-                order["paused"] = order["order_id"] in paused
-            data["open_stock_issues"] = self.stock_issues.find_open(hub_id)
+                order["stock_issue"] = issues.get(order["order_id"])
+                order["paused"] = order["stock_issue"] is not None
+        data["columns"] = [
+            (status, [o for o in data["orders"] if o["status"] == status])
+            for status in (OrderStatus.ACCEPTED.value, OrderStatus.PREPARING.value)
+        ]
         return data
 
     def start_preparation(self, staff_id: str, order_id: str) -> str:
@@ -47,3 +50,34 @@ class OrderPreparationController:
             self.orders.save_progress(uow.conn, order)
             hub = self.hubs.find_by_id(order.hub_id, uow.conn)
         return f"Order {order_id} is Ready for pickup. Hub workload is now {hub['active_workload']}/{hub['capacity_limit']}."
+
+
+class MenuAvailabilityController:
+    """Supporting UC "Manage menu item availability at a hub" (FR-16): kitchen staff mark dishes at their own hub
+    sold out or back in stock, so customers cannot order what has run out."""
+
+    def __init__(self) -> None:
+        self.hub_items = HubMenuItemRepository()
+
+    def get_menu(self, staff_id: str) -> Dict:
+        data = staff_queue(staff_id, [])
+        if data["staff"]:
+            dishes = self.hub_items.find_for_hub(data["staff"]["hub_id"])
+            data["brands"] = [
+                {"name": name, "dishes": items,
+                 "available": sum(d["availability"] == ItemAvailability.AVAILABLE for d in items)}
+                for name, items in ((n, list(g)) for n, g in groupby(dishes, key=lambda d: d["brand_name"]))
+            ]
+        return data
+
+    def set_availability(self, staff_id: str, hub_menu_item_id: str, available: bool) -> str:
+        staff = KitchenStaffRepository().find_by_id(staff_id)
+        with UnitOfWork() as uow:
+            dish = self.hub_items.find_by_id(hub_menu_item_id, uow.conn)
+            if staff is None or dish is None or dish["hub_id"] != staff["hub_id"]:
+                raise DomainError("That dish is not offered at your hub.")
+            if available and dish["is_archived"]:
+                raise DomainError(f'"{dish["name"]}" was archived by an administrator and cannot be sold.')
+            status = ItemAvailability.AVAILABLE if available else ItemAvailability.UNAVAILABLE
+            self.hub_items.set_availability(uow.conn, hub_menu_item_id, status.value, vn_now())
+        return f'"{dish["name"]}" is now {"available" if available else "sold out"} at your hub.'

@@ -379,7 +379,7 @@ class LiveServerTest(SeededDatabaseTest):
 class HttpSmokeTest(LiveServerTest):
     def test_pages_render(self):
         for path, user in [("/", ""), ("/health", ""), ("/login", ""), ("/signup", ""), ("/place-order?hub_id=hub-q1", CUSTOMER),
-                           ("/incoming-orders", KITCHEN), ("/kitchen", KITCHEN), ("/catalogue", ADMIN),
+                           ("/incoming-orders", KITCHEN), ("/kitchen", KITCHEN), ("/kitchen/menu", KITCHEN), ("/catalogue", ADMIN),
                            ("/deliveries", SHIPPER), ("/reports", MANAGER), ("/account", OFFICE)]:
             with self.subTest(path=path, user=user):
                 self.assertEqual(self.call(path, as_user=user)[0], 200)
@@ -455,6 +455,7 @@ class AccessControlTest(LiveServerTest):
         "/place-order": CUSTOMER,
         "/incoming-orders": KITCHEN,
         "/kitchen": KITCHEN,
+        "/kitchen/menu": KITCHEN,
         "/deliveries": SHIPPER,
         "/catalogue": ADMIN,
         "/reports": MANAGER,
@@ -492,6 +493,7 @@ class AccessControlTest(LiveServerTest):
             ("/incoming-orders/accept", {"order_id": "ord-001"}, MANAGER),
             ("/incoming-orders/reject", {"order_id": "ord-001", "reason": "x"}, CUSTOMER),
             ("/kitchen/start", {"order_id": "ord-003"}, SHIPPER),
+            ("/kitchen/menu/availability", {"hub_menu_item_id": "hmi-q1-01", "available": "0"}, ADMIN),
             ("/catalogue/brand/delete", {"brand_id": "brand-banhmi"}, CUSTOMER),
             ("/catalogue/item/save", {"brand_id": "brand-pho", "name": "New", "base_price": "1000"}, KITCHEN),
             ("/catalogue/hub-item/unassign", {"hub_id": "hub-q1", "menu_item_id": "mi-pho-01"}, MANAGER),
@@ -621,6 +623,50 @@ class SignUpTest(LiveServerTest):
                 self.assertIn(message, page)
                 self.assertNotIn("an-8+char-pass", page)  # passwords are never echoed back
         self.assertEqual(self.query("SELECT COUNT(*) AS n FROM customers")[0]["n"], 4)  # only the seeded ones
+
+
+class KitchenWorkspaceTest(LiveServerTest):
+    def availability(self, hub_menu_item_id):
+        return self.query("SELECT availability FROM hub_menu_items WHERE hub_menu_item_id = ?", (hub_menu_item_id,))[0]["availability"]
+
+    def test_sold_out_dish_leaves_the_customer_menu_until_back_in_stock(self):
+        menu = lambda: self.call("/place-order?hub_id=hub-q1", as_user=CUSTOMER)[1]
+        self.assertIn("Pho Ga Ta", menu())
+        status, page = self.call("/kitchen/menu/availability", {"hub_menu_item_id": "hmi-q1-02", "available": "0"}, KITCHEN)
+        self.assertIn("is now sold out", page)
+        self.assertEqual(self.availability("hmi-q1-02"), "Unavailable")
+        self.assertNotIn("Pho Ga Ta", menu())
+        self.call("/kitchen/menu/availability", {"hub_menu_item_id": "hmi-q1-02", "available": "1"}, KITCHEN)
+        self.assertEqual(self.availability("hmi-q1-02"), "Available")
+        self.assertIn("Pho Ga Ta", menu())
+
+    def test_only_own_hub_and_never_archived_dishes(self):
+        page = self.call("/kitchen/menu/availability", {"hub_menu_item_id": "hmi-q3-01", "available": "0"}, KITCHEN)[1]
+        self.assertIn("not offered at your hub", page)  # hung.le works at hub-q1
+        self.assertEqual(self.availability("hmi-q3-01"), "Available")
+        conn = db.get_connection()
+        conn.execute("UPDATE menu_items SET is_archived = 1 WHERE menu_item_id = 'item-bun-cha'")
+        conn.commit()
+        conn.close()
+        page = self.call("/kitchen/menu/availability", {"hub_menu_item_id": "hmi-q1-07", "available": "1"}, KITCHEN)[1]
+        self.assertIn("archived by an administrator", page)
+        self.assertEqual(self.availability("hmi-q1-07"), "Unavailable")
+
+    def test_menu_board_lists_every_dish_of_the_hub(self):
+        page = self.call("/kitchen/menu", as_user=KITCHEN)[1]
+        for text in ("Hub menu availability", "Nem Lui Hue (4 pcs)", 'aria-checked="false"', "1 of 2 dishes available"):
+            self.assertIn(text, page)
+        self.assertNotIn("Com Tam Ga Nuong", page)  # offered at other hubs only
+
+    def test_incoming_queue_shows_details_and_checks_of_the_chosen_order(self):
+        page = self.call("/incoming-orders?order_id=ord-001", as_user=KITCHEN)[1]
+        for text in ("Decision queue", "Item checklist", "Quick readiness", "Delivery eligible", "Accept order"):
+            self.assertIn(text, page)
+        conn = db.get_connection()
+        conn.execute("UPDATE hub_menu_items SET availability = 'Unavailable' WHERE hub_id = 'hub-q1'")
+        conn.commit()
+        conn.close()
+        self.assertIn("A check failed.", self.call("/incoming-orders?order_id=ord-001", as_user=KITCHEN)[1])
 
 
 if __name__ == "__main__":

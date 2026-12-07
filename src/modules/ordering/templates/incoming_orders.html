@@ -1,45 +1,113 @@
 {% extends "shared/base.html" %}
-{% from "shared/macros.html" import notice, table, status_badge %}
+{% from "shared/macros.html" import notice %}
+{% from "kitchen/_board.html" import board_head %}
 {% set title = "Incoming orders" %}
 {% set active_path = "/incoming-orders" %}
+{% set languages = {"vi": "Vietnamese", "en": "English"} %}
 {% block content %}
-{% set hub = data.hub %}
-<div class="page-head">
-  <h1>Incoming orders</h1>
-  {% if hub %}<p>{{ hub.name }} · workload {{ hub.active_workload }}/{{ hub.capacity_limit }} · delivers up to {{ hub.max_delivery_distance_km }} km</p>{% endif %}
-</div>
-{{ notice(flash) }}
 {% if data.staff %}
-{% for o in data.orders %}
-<article class="card order-card">
-  <div class="card-head">
-    <h3>{{ o.order_id }} · {{ o.customer_name }}</h3>
-    {{ status_badge(o.status) }}
-  </div>
-  <div class="meta">
-    <span>Placed {{ o.placed_at }}</span>
-    <span>{{ o.delivery_address }} ({{ o.distance_km }} km)</span>
-    <span>{{ o.payment_method }} · {{ o.payment_status }}</span>
-    <strong>Total {{ o.total_amount|vnd }}</strong>
-  </div>
-  <h3>Items</h3>
-  {% call table(["Item", "#Qty"]) %}
-  {% for i in o["items"] %}<tr><td>{{ i.item_name_at_order }}</td><td class="num">{{ i.quantity }}</td></tr>{% endfor %}
-  {% endcall %}
-  <div class="decision">
-    <form class="inline" method="post" action="/incoming-orders/accept">
-      <input type="hidden" name="order_id" value="{{ o.order_id }}">
-      <button class="btn" type="submit">Accept order</button>
-    </form>
-    <form class="inline reject" method="post" action="/incoming-orders/reject">
-      <input type="hidden" name="order_id" value="{{ o.order_id }}">
-      <input name="reason" required placeholder="Reason for rejecting" aria-label="Reason for rejecting {{ o.order_id }}">
-      <button class="btn danger" type="submit">Reject</button>
-    </form>
-  </div>
-</article>
+{{ board_head(data, "incoming") }}
+{{ notice(flash) }}
+{% if data.orders %}
+{% set o = data.selected %}
+<div class="decision-layout">
+  <section class="queue" aria-labelledby="queue-title">
+    <div class="queue-head">
+      <div><p class="eyebrow">Decision queue</p><h1 id="queue-title">Incoming orders</h1></div>
+      <span class="muted">Oldest first</span>
+    </div>
+    <ul class="queue-list">
+    {% for q in data.orders %}
+      {% set current = q.order_id == o.order_id %}
+      <li>
+        <a class="queue-card{% if current %} current{% endif %}" href="/incoming-orders?order_id={{ q.order_id }}"{% if current %} aria-current="true"{% endif %}>
+          {% if loop.first and data.orders|length > 1 %}<span class="ribbon">Oldest</span>{% endif %}
+          <span class="queue-card-top"><strong>{{ q.order_id }}</strong>
+            <span class="badge{% if q.waiting_min >= 5 %} warn{% endif %}">{{ q.waiting_min|duration }} waiting</span></span>
+          <span class="queue-name">{{ q.customer_name }} <abbr class="lang" title="{{ languages.get(q.preferred_language, q.preferred_language) }}">{{ q.preferred_language|upper }}</abbr></span>
+          <span class="queue-items">{% for i in q["items"] %}{{ i.quantity }}× {{ i.item_name_at_order }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+          <span class="queue-card-foot"><span>{{ q.payment_method }} · {{ q.payment_status }}</span><strong>{{ q.total_amount|vnd }}</strong></span>
+        </a>
+      </li>
+    {% endfor %}
+    </ul>
+  </section>
+
+  {% set c = o.checks %}
+  <section class="card order-detail" aria-labelledby="detail-title">
+    <div class="detail-head">
+      <div>
+        <p class="eyebrow">Order details</p>
+        <h2 id="detail-title">{{ o.order_id }}</h2>
+        <p class="muted">Placed at {{ o.placed_at[11:16] }} · {{ o.waiting_min|duration }} ago</p>
+      </div>
+      <span class="status-pill warn">Pending decision</span>
+    </div>
+
+    <div class="info-grid">
+      <div class="info-box">
+        <p class="eyebrow muted-eyebrow">Customer</p>
+        <p class="info-main">{{ o.customer_name }} <abbr class="lang" title="{{ languages.get(o.preferred_language, o.preferred_language) }}">{{ o.preferred_language|upper }}</abbr></p>
+        <p class="muted">Preferred language: {{ languages.get(o.preferred_language, o.preferred_language) }}</p>
+      </div>
+      <div class="info-box">
+        <p class="eyebrow muted-eyebrow">Payment</p>
+        <p class="info-main">{{ o.payment_method }} · {{ o.payment_status }}</p>
+        <p class="muted">{{ o.total_amount|vnd }}</p>
+      </div>
+      <div class="info-box wide">
+        <div>
+          <p class="eyebrow muted-eyebrow">Delivery</p>
+          <p class="info-main">{{ o.delivery_address }}</p>
+          <p class="muted">{{ o.distance_km }} km road distance · max {{ data.hub.max_delivery_distance_km }} km · contact {{ o.delivery_contact }}</p>
+        </div>
+        {% if c.delivery_ok %}<span class="badge ok">Delivery eligible</span>{% else %}<span class="badge danger">Out of range</span>{% endif %}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h3>Item checklist</h3><span class="muted">{{ o["items"]|sum(attribute="quantity") }} items</span></div>
+      <ul class="checklist">
+      {% for i in o["items"] %}
+        {% set available = i.availability == "Available" %}
+        <li><span class="qty-chip">{{ i.quantity }}×</span><span class="checklist-name">{{ i.item_name_at_order }}</span>
+          <span class="dot-label {{ "ok" if available else "bad" }}">{{ "Available" if available else "Sold out" }}</span></li>
+      {% endfor %}
+      </ul>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h3>Quick readiness</h3></div>
+      <ul class="readiness">
+        <li class="{{ "ok" if not c.unavailable_items else "bad" }}"><strong>Items available</strong>
+          <span>{{ "All in stock" if not c.unavailable_items else "Sold out: " ~ c.unavailable_items|join(", ") }}</span></li>
+        <li class="{{ "ok" if c.delivery_ok else "bad" }}"><strong>Delivery eligible</strong>
+          <span>{{ o.distance_km }} of {{ data.hub.max_delivery_distance_km }} km</span></li>
+        <li class="{{ "ok" if c.slots_left else "bad" }}"><strong>Remaining capacity</strong>
+          <span>{{ c.slots_left }} slot{{ "" if c.slots_left == 1 else "s" }} left</span></li>
+      </ul>
+    </div>
+
+    {% if c.unavailable_items or not c.delivery_ok or not c.slots_left %}
+    <div class="notice warn" role="status">A check failed. Reject the order with a reason the customer will see.</div>
+    {% endif %}
+
+    <div class="decision-bar">
+      <form class="reject-form" method="post" action="/incoming-orders/reject">
+        <input type="hidden" name="order_id" value="{{ o.order_id }}">
+        <label class="visually-hidden" for="reason">Reason for rejecting {{ o.order_id }}</label>
+        <input id="reason" name="reason" required placeholder="Reason for rejecting (shown to the customer)">
+        <button class="btn danger" type="submit">Reject order</button>
+      </form>
+      <form method="post" action="/incoming-orders/accept">
+        <input type="hidden" name="order_id" value="{{ o.order_id }}">
+        <button class="btn large" type="submit">Accept order</button>
+      </form>
+    </div>
+  </section>
+</div>
 {% else %}
 <p class="empty card">No pending orders at this hub. New orders appear here when customers place them.</p>
-{% endfor %}
+{% endif %}
 {% endif %}
 {% endblock %}

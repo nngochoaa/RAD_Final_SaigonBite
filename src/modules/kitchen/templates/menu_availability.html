@@ -1,0 +1,48 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import notice %}
+{% from "kitchen/_board.html" import board_head %}
+{% set title = "Menu availability" %}
+{% set active_path = "/kitchen/menu" %}
+{% block content %}
+{% if data.staff %}
+{{ board_head(data, "menu") }}
+{{ notice(flash) }}
+<div class="board-title">
+  <div>
+    <p class="eyebrow">Live inventory controls</p>
+    <h1>Hub menu availability</h1>
+    <p class="muted">Changes apply at once: customers can only order dishes marked available.</p>
+  </div>
+  <span class="status-pill neutral">{{ data.hub.name }}</span>
+</div>
+<div class="brand-board">
+{% for brand in data.brands %}
+  <section class="brand-panel" aria-labelledby="brand-{{ loop.index }}">
+    <div class="brand-panel-head">
+      <span class="brand-mark" aria-hidden="true">{{ brand.name[:1] }}</span>
+      <div><h2 id="brand-{{ loop.index }}">{{ brand.name }}</h2>
+        <p class="muted">{{ brand.available }} of {{ brand.dishes|length }} dishes available</p></div>
+    </div>
+    <ul class="dish-rows">
+    {% for d in brand.dishes %}
+      {% set on = d.availability == "Available" %}
+      <li class="dish-row">
+        <div class="dish-row-name"><strong>{{ d.name }}</strong><span class="muted">{{ d.base_price|vnd }}</span></div>
+        <div class="dish-row-updated"><span class="eyebrow muted-eyebrow">Last updated</span><span>{{ (d.updated_at or "")[11:16] }} · {{ (d.updated_at or "")[:10] }}</span></div>
+        <form class="switch-form" method="post" action="/kitchen/menu/availability">
+          <input type="hidden" name="hub_menu_item_id" value="{{ d.hub_menu_item_id }}">
+          <input type="hidden" name="available" value="{{ "0" if on else "1" }}">
+          <button class="switch" type="submit" role="switch" aria-checked="{{ "true" if on else "false" }}"
+                  aria-label="{{ d.name }} available"{% if d.is_archived %} disabled{% endif %}><span class="knob"></span></button>
+          <span class="switch-label {{ "ok" if on else "off" }}">{{ "Archived" if d.is_archived else ("Available" if on else "Sold out") }}</span>
+        </form>
+      </li>
+    {% endfor %}
+    </ul>
+  </section>
+{% else %}
+  <p class="empty card">This hub does not offer any dishes yet. An administrator adds them in the catalogue.</p>
+{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

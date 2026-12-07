@@ -51,8 +51,8 @@ def place_order(user: CanOrder, form: Annotated[Dict[str, str], Depends(form_fie
 
 
 @router.get("/incoming-orders", response_class=HTMLResponse)
-def incoming_orders_page(user: CanViewIncoming, flash: Notice) -> str:
-    return IncomingOrderView().render(user, IncomingOrderController().get_queue(user.user_id), flash)
+def incoming_orders_page(user: CanViewIncoming, flash: Notice, order_id: str = "") -> str:
+    return IncomingOrderView().render(user, IncomingOrderController().get_queue(user.user_id, order_id), flash)
 
 
 @router.post("/incoming-orders/accept")
