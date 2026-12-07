@@ -77,11 +77,28 @@ def _table_of(statement: str) -> str:
     return match.group(1) if match else ""
 
 
+# Columns added to schema.sql after databases were already made: (table, column, definition, backfill).
+# Added as nullable, since old rows have no value; the app checks the rule for new rows.
+ADDED_COLUMNS = [
+    ("foreign_tourists", "email", "VARCHAR(255)", [
+        ("UPDATE foreign_tourists SET email = ? WHERE customer_id = ?", ("emily.carter@example.com", "cust-tour-01")),
+        ("UPDATE foreign_tourists SET email = ? WHERE customer_id = ?", ("kenji.takahashi@example.com", "cust-tour-02")),
+    ]),
+]
+
+
+def _columns(conn, table: str) -> Set[str]:
+    if MYSQL is not None:
+        return {row["Field"] for row in conn.execute(f"SHOW COLUMNS FROM {table}").fetchall()}
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
 def ensure_database_initialized(db_path: Optional[Path] = None) -> None:
     """Create every table from schema.sql that the database lacks, with its rows from seed.sql.
 
     A new database gets everything; an older one also gets tables added to schema.sql since it was made.
-    shortcut: changes to columns of existing tables are not applied (reset the database for those);
+    Columns listed in ADDED_COLUMNS are added to older tables that lack them.
+    shortcut: other column changes are not applied (reset the database for those);
     switch to a migration tool such as Alembic once the schema changes often.
     """
     path = db_path or DEFAULT_DB_PATH
@@ -93,6 +110,11 @@ def ensure_database_initialized(db_path: Optional[Path] = None) -> None:
         for statement in _statements(SCHEMA_PATH) + _statements(SEED_PATH):
             if _table_of(statement) not in existing:
                 conn.execute(statement)
+        for table, column, definition, backfill in ADDED_COLUMNS:
+            if table in existing and column not in _columns(conn, table):
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+                for sql, params in backfill:
+                    conn.execute(sql, params)
         conn.commit()
     finally:
         conn.close()

@@ -22,6 +22,9 @@ class CustomerRepository:
             conn,
         )
 
+    def add_address(self, conn: sqlite3.Connection, address: Dict) -> None:
+        insert_row(conn, "delivery_addresses", address)
+
     def find_addresses(self, customer_id: str, conn: Conn = None) -> List[Dict]:
         return query_all(
             "SELECT * FROM delivery_addresses WHERE customer_id = ? ORDER BY is_default DESC, full_address",

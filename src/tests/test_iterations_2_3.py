@@ -181,6 +181,17 @@ class Iteration3OrderingRulesTest(SeededDatabaseTest):
         with self.assertRaisesRegex(DomainError, "delivery address"):
             PlaceOrderController().quote(self.order_form(address_id="addr-02"))
 
+    def test_new_address_is_saved_with_the_order(self):
+        order_id = self.place(new_address="Room 512, Hotel Majestic, 1 Dong Khoi, District 1")
+        order = self.query("SELECT delivery_address_id, delivery_address, distance_km FROM orders WHERE order_id = ?", (order_id,))[0]
+        saved = self.query("SELECT * FROM delivery_addresses WHERE address_id = ?", (order["delivery_address_id"],))[0]
+        self.assertEqual(saved["customer_id"], "cust-local-01")
+        self.assertEqual(saved["full_address"], order["delivery_address"])
+        self.assertEqual(saved["is_default"], 0)  # the customer already had a default address
+        self.assertEqual(order["distance_km"], 0)  # no geocoding yet: the hub's own coordinates
+        with self.assertRaisesRegex(DomainError, "too long"):
+            PlaceOrderController().quote(self.order_form(new_address="x" * 301))
+
     def test_unavailable_or_foreign_item_is_rejected(self):
         with self.assertRaisesRegex(DomainError, "no longer available"):
             PlaceOrderController().quote(self.order_form(**{"qty_hmi-q1-07": "1"}))  # Unavailable at hub-q1
@@ -293,6 +304,18 @@ class Iteration3CatalogueTest(SeededDatabaseTest):
 
 
 class DatabaseUpgradeTest(SeededDatabaseTest):
+    def test_columns_added_later_are_added_and_filled(self):
+        conn = db.get_connection()  # rebuild foreign_tourists as it was before the email column existed
+        conn.execute("CREATE TABLE ft_old AS SELECT customer_id, nationality, passport_number, hotel_name, "
+                     "preferred_currency FROM foreign_tourists")
+        conn.execute("DROP TABLE foreign_tourists")
+        conn.execute("ALTER TABLE ft_old RENAME TO foreign_tourists")
+        conn.commit()
+        conn.close()
+        ensure_database_initialized(db.DEFAULT_DB_PATH)
+        self.assertEqual(self.query("SELECT email FROM foreign_tourists WHERE customer_id = 'cust-tour-01'")[0]["email"],
+                         "emily.carter@example.com")
+
     def test_tables_added_later_are_created_with_their_seed_rows(self):
         conn = db.get_connection()
         conn.execute("DROP TABLE managers")  # as in a database made before managers existed
@@ -355,7 +378,7 @@ class LiveServerTest(SeededDatabaseTest):
 
 class HttpSmokeTest(LiveServerTest):
     def test_pages_render(self):
-        for path, user in [("/", ""), ("/health", ""), ("/login", ""), ("/place-order?hub_id=hub-q1", CUSTOMER),
+        for path, user in [("/", ""), ("/health", ""), ("/login", ""), ("/signup", ""), ("/place-order?hub_id=hub-q1", CUSTOMER),
                            ("/incoming-orders", KITCHEN), ("/kitchen", KITCHEN), ("/catalogue", ADMIN),
                            ("/deliveries", SHIPPER), ("/reports", MANAGER), ("/account", OFFICE)]:
             with self.subTest(path=path, user=user):
@@ -376,7 +399,9 @@ class HttpSmokeTest(LiveServerTest):
 
     def test_landing_page_for_visitors_and_start_page_for_users(self):
         page = self.call("/")[1]
-        self.assertIn("Sign in to order", page)
+        for text in ("Sign in to order", 'href="/signup"', "Pho Ga Ta", "SaigonBite Binh Thanh Quiet Hub"):
+            self.assertIn(text, page)
+        self.assertNotIn("Che Thai Sau Rieng", page)  # archived dishes are not on the menu preview
         self.call("/", as_user=KITCHEN)
         self.assertTrue(self.last_url.endswith("/incoming-orders"))
         self.call("/", as_user=OFFICE)  # no pages for this role yet
@@ -456,7 +481,7 @@ class AccessControlTest(LiveServerTest):
     def test_menu_shows_exactly_the_allowed_pages(self):
         for user in [CUSTOMER, KITCHEN, SHIPPER, ADMIN, MANAGER, OFFICE]:
             page = self.call("/account", as_user=user)[1]
-            nav = page[page.index("<nav>"):page.index("</nav>")]
+            nav = page[page.index("<nav"):page.index("</nav>")]
             for path, _, _ in MENU:
                 with self.subTest(user=user, path=path):
                     allowed = self.call(path, as_user=user)[0] == 200
@@ -522,7 +547,7 @@ class SignInTest(LiveServerTest):
             with self.subTest(username=username):
                 refused = self.sign_in(self.browser(), username, password)
                 self.assertEqual(refused.code, 401)
-                self.assertIn("Wrong username or password.", refused.read().decode())
+                self.assertIn("Wrong username, e-mail or password.", refused.read().decode())
 
     def test_returns_to_the_page_asked_for(self):
         browser = self.browser()
@@ -533,6 +558,69 @@ class SignInTest(LiveServerTest):
         for next_page in ["https://evil.example/", "//evil.example/", "/\\evil.example"]:
             with self.subTest(next_page=next_page):
                 self.assertTrue(self.sign_in(self.browser(), KITCHEN, next_page=next_page).url.startswith(self.base + "/"))
+
+
+class SignUpTest(LiveServerTest):
+    LOCAL = {"customer_kind": "local", "full_name": "Pham Thu Ha", "preferred_language": "vi", "phone": "0912 345 678",
+             "district": "District 3", "username": "Thu.Ha", "password": "an-8+char-pass", "confirm_password": "an-8+char-pass"}
+    TOURIST = {"customer_kind": "tourist", "full_name": "Lena Fischer", "preferred_language": "en", "email": "Lena@Example.com",
+               "nationality": "Germany", "passport_number": "c01x 00t47", "username": "lena.f",
+               "password": "an-8+char-pass", "confirm_password": "an-8+char-pass"}
+
+    def sign_up(self, browser, base, **changes):
+        try:
+            return browser.open(self.base + "/signup", urllib.parse.urlencode({**base, **changes}).encode())
+        except urllib.error.HTTPError as error:
+            return error
+
+    def test_local_customer_signs_up_then_orders_to_a_new_address(self):
+        browser = self.browser()
+        response = self.sign_up(browser, self.LOCAL)
+        self.assertTrue(response.url.endswith("/place-order"))
+        self.assertIn("Pham Thu Ha", response.read().decode())
+        page = browser.open(self.base + "/place-order?hub_id=hub-q3").read().decode()
+        self.assertIn('name="new_address"', page)  # no saved address yet, so they type one
+        self.assertIn('value="0912345678"', page)  # their phone is the default contact
+        self.assertEqual(self.query("SELECT COUNT(*) AS n FROM delivery_addresses a JOIN user_accounts u "
+                                    "ON u.person_id = a.customer_id WHERE u.username = 'thu.ha'")[0]["n"], 0)
+        self.assertTrue(self.sign_in(self.browser(), "thu.ha", "an-8+char-pass").url.endswith("/place-order"))
+
+    def test_tourist_signs_up_and_signs_in_with_email_or_username(self):
+        self.assertTrue(self.sign_up(self.browser(), self.TOURIST).url.endswith("/place-order"))
+        row = self.query("SELECT c.customer_type, c.preferred_language, ft.email, ft.passport_number FROM foreign_tourists ft "
+                         "JOIN customers c ON c.customer_id = ft.customer_id WHERE ft.nationality = 'Germany'")[0]
+        self.assertEqual(row, {"customer_type": "FOREIGN_TOURIST", "preferred_language": "en",
+                               "email": "lena@example.com", "passport_number": "C01X00T47"})
+        for login in ("LENA@example.com ", "lena.f"):
+            with self.subTest(login=login):
+                self.assertTrue(self.sign_in(self.browser(), login, "an-8+char-pass").url.endswith("/place-order"))
+        self.assertTrue(self.sign_in(self.browser(), "emily.carter@example.com", PASSWORD).url.endswith("/place-order"))
+        self.assertEqual(self.sign_in(self.browser(), "lena@example.com", "wrong-password").code, 401)
+
+    def test_rejects_bad_input_without_creating_anything(self):
+        cases = [
+            (self.LOCAL, {"username": "anh.nguyen"}, "That username is taken."),
+            (self.LOCAL, {"phone": "0901234567"}, "This phone number already has an account."),
+            (self.LOCAL, {"phone": "12345"}, "10-digit Vietnamese phone number"),
+            (self.LOCAL, {"district": " "}, "Enter your district."),
+            (self.LOCAL, {"username": "a@b"}, "Username: 3-30 characters"),
+            (self.LOCAL, {"password": "short", "confirm_password": "short"}, "at least 8 characters"),
+            (self.LOCAL, {"confirm_password": "something-else"}, "do not match"),
+            (self.LOCAL, {"preferred_language": "fr"}, "Choose a language."),
+            (self.LOCAL, {"customer_kind": "admin"}, "Choose local customer or foreign tourist."),
+            (self.TOURIST, {"email": "emily.carter@example.com"}, "This e-mail already has an account."),
+            (self.TOURIST, {"email": "not-an-email"}, "valid e-mail"),
+            (self.TOURIST, {"passport_number": "12"}, "passport number"),
+            (self.TOURIST, {"nationality": ""}, "Enter your nationality."),
+        ]
+        for base, changes, message in cases:
+            with self.subTest(changes=changes):
+                refused = self.sign_up(self.browser(), base, **changes)
+                self.assertEqual(refused.code, 400)
+                page = refused.read().decode()
+                self.assertIn(message, page)
+                self.assertNotIn("an-8+char-pass", page)  # passwords are never echoed back
+        self.assertEqual(self.query("SELECT COUNT(*) AS n FROM customers")[0]["n"], 4)  # only the seeded ones
 
 
 if __name__ == "__main__":
