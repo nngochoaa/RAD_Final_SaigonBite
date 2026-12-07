@@ -2,14 +2,20 @@
 {% from "shared/macros.html" import notice %}
 {% set title = "Create an account" %}
 {% set active_path = "/signup" %}
+{% set language = form.get("preferred_language") or ("vi" if kind == "local" else "en") %}
 {% block content %}
 <div class="auth-split">
   <div class="auth-photo" aria-hidden="true"></div>
   <div class="auth-panel wide">
     <h1>Create your account</h1>
-    <p class="muted">Order from Saigon's favourite kitchens in a few taps.</p>
+    <p class="muted">Order from Saigon's favourite kitchens in a few taps. You add a delivery address when you order.</p>
+    <nav class="segmented" aria-label="Account type">
+      <a href="/signup?kind=local"{% if kind == "local" %} aria-current="page"{% endif %}>Local Customer</a>
+      <a href="/signup?kind=tourist"{% if kind == "tourist" %} aria-current="page"{% endif %}>Foreign Tourist</a>
+    </nav>
     {{ notice(flash) }}
     <form method="post" action="/signup">
+      <input type="hidden" name="customer_kind" value="{{ kind }}">
       <fieldset>
         <legend>About you</legend>
         <div class="field">
@@ -17,32 +23,41 @@
           <input id="full_name" name="full_name" value="{{ form.get("full_name", "") }}" autocomplete="name" required autofocus>
         </div>
         <div class="field">
-          <label for="phone">Phone number</label>
-          <input id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" value="{{ form.get("phone", "") }}"
-                 placeholder="0901234567" aria-describedby="phone-help" required>
-          <small id="phone-help" class="muted">10 digits. The shipper calls this number.</small>
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend>Where we deliver</legend>
-        <div class="field">
-          <label for="hub_id">Your area</label>
-          <select id="hub_id" name="hub_id" required>
-            <option value="">Choose the hub nearest you</option>
-            {% for h in hubs %}
-            <option value="{{ h.hub_id }}"{% if h.hub_id == form.get("hub_id") %} selected{% endif %}>{{ h.name }} · {{ h.address }}</option>
+          <label for="preferred_language">Language</label>
+          <select id="preferred_language" name="preferred_language">
+            {% for code, label in languages.items() %}
+            <option value="{{ code }}"{% if code == language %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>
+        </div>
+        {% if kind == "local" %}
+        <div class="field">
+          <label for="phone">Vietnamese phone number</label>
+          <input id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" value="{{ form.get("phone", "") }}"
+                 placeholder="0901234567" aria-describedby="phone-help" required>
+          <small id="phone-help" class="muted">10 digits. Shippers call this number.</small>
         </div>
         <div class="field">
           <label for="district">District</label>
           <input id="district" name="district" value="{{ form.get("district", "") }}" placeholder="District 1" autocomplete="address-level2" required>
         </div>
+        {% else %}
         <div class="field">
-          <label for="address">Delivery address</label>
-          <input id="address" name="address" value="{{ form.get("address", "") }}" placeholder="House number, street, ward"
-                 autocomplete="street-address" required>
+          <label for="email">E-mail</label>
+          <input id="email" name="email" type="email" autocomplete="email" value="{{ form.get("email", "") }}"
+                 aria-describedby="email-help" required>
+          <small id="email-help" class="muted">You can sign in with this e-mail.</small>
         </div>
+        <div class="field">
+          <label for="nationality">Nationality</label>
+          <input id="nationality" name="nationality" value="{{ form.get("nationality", "") }}" autocomplete="country-name" required>
+        </div>
+        <div class="field">
+          <label for="passport_number">Passport number</label>
+          <input id="passport_number" name="passport_number" value="{{ form.get("passport_number", "") }}" autocomplete="off"
+                 autocapitalize="characters" spellcheck="false" required>
+        </div>
+        {% endif %}
       </fieldset>
       <fieldset>
         <legend>Sign-in details</legend>

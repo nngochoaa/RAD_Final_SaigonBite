@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS foreign_tourists (
     customer_id         VARCHAR(255) PRIMARY KEY,
     nationality         VARCHAR(255) NOT NULL,
     passport_number     VARCHAR(255) NOT NULL,
+    email               VARCHAR(255) NOT NULL UNIQUE,  -- tourists register and sign in with it (no Vietnamese phone)
     hotel_name          VARCHAR(255),
     preferred_currency  VARCHAR(255) NOT NULL DEFAULT 'VND',
     FOREIGN KEY (customer_id) REFERENCES customers(customer_id) ON DELETE CASCADE

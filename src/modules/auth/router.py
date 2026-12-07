@@ -54,22 +54,21 @@ def _signed_in_redirect(user: SignedInUser, page: str) -> RedirectResponse:
 
 
 @router.get("/signup", response_class=HTMLResponse, response_model=None)
-def signup_page(user: User):
+def signup_page(user: User, kind: str = "local"):
     if user:
         return RedirectResponse(start_page(user), status_code=303)
-    return SignupView().render(AuthController().signup_options())
+    return SignupView().render(kind)
 
 
 @router.post("/signup", response_class=HTMLResponse, response_model=None)
 def signup(form: Annotated[Dict[str, str], Depends(form_fields)]):
-    controller = AuthController()
     try:
-        user = controller.sign_up(form)
+        user = AuthController().sign_up(form)
     except DomainError as error:
         # Passwords are never sent back into the page.
         kept = {k: v for k, v in form.items() if "password" not in k}
-        return HTMLResponse(SignupView().render(controller.signup_options(), {"err": str(error)}, kept), status_code=400)
-    return _signed_in_redirect(user, f"/place-order?hub_id={form['hub_id']}")
+        return HTMLResponse(SignupView().render(form.get("customer_kind", ""), {"err": str(error)}, kept), status_code=400)
+    return _signed_in_redirect(user, "/place-order")
 
 
 @router.post("/logout")

@@ -15,9 +15,9 @@ INSERT INTO local_customers (customer_id, phone_number, district, loyalty_points
 ('cust-local-01', '0901234567', 'District 1', 240),
 ('cust-local-02', '0909876543', 'District 3', 120);
 
-INSERT INTO foreign_tourists (customer_id, nationality, passport_number, hotel_name, preferred_currency) VALUES
-('cust-tour-01', 'United States', 'US88421901', 'Rex Hotel Saigon', 'VND'),
-('cust-tour-02', 'Japan', 'JP55102934', 'Hotel Nikko Saigon', 'VND');
+INSERT INTO foreign_tourists (customer_id, nationality, passport_number, email, hotel_name, preferred_currency) VALUES
+('cust-tour-01', 'United States', 'US88421901', 'emily.carter@example.com', 'Rex Hotel Saigon', 'VND'),
+('cust-tour-02', 'Japan', 'JP55102934', 'kenji.takahashi@example.com', 'Hotel Nikko Saigon', 'VND');
 
 INSERT INTO delivery_addresses (address_id, customer_id, full_address, latitude, longitude, is_default) VALUES
 ('addr-01', 'cust-local-01', '68 Nguyen Hue, Ben Nghe Ward, District 1, HCMC', 10.7743, 106.7035, 1),
