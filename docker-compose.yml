@@ -1,0 +1,36 @@
+# docker compose up --build   ->  app on http://localhost:8000, MySQL on localhost:3306
+# Settings come from .env (see .env.example); the defaults below are dev-only.
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-saigonbite}
+      MYSQL_USER: ${MYSQL_USER:-saigonbite}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-saigonbite}
+    # utf8mb4_bin compares text exactly (case- and accent-sensitive), like SQLite.
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      retries: 30
+
+  app:
+    build: .
+    environment:
+      MYSQL_HOST: db
+      MYSQL_USER: ${MYSQL_USER:-saigonbite}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-saigonbite}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-saigonbite}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  mysql-data:

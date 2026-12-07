@@ -1,0 +1,164 @@
+"""Database connection (MySQL in Docker, SQLite locally), query helpers and UnitOfWork.
+
+Repositories write SQL once with `?` placeholders and call conn.execute(sql, params);
+MySQLConnection gives a PyMySQL connection that same sqlite3-style interface.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from decimal import Decimal
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence
+
+from infrastructure.config import settings
+from infrastructure.config.settings import DB_PATH, SCHEMA_PATH, SEED_PATH
+
+DEFAULT_DB_PATH = DB_PATH  # module-level so tests can point it at a temporary database
+# None -> SQLite. Module-level so tests can point it at a test database.
+MYSQL: Optional[Dict] = dict(
+    host=settings.MYSQL_HOST, port=settings.MYSQL_PORT, user=settings.MYSQL_USER,
+    password=settings.MYSQL_PASSWORD, database=settings.MYSQL_DATABASE,
+) if settings.MYSQL_HOST else None
+
+
+class MySQLConnection:
+    """Wraps a PyMySQL connection so repositories can use conn.execute(sql, params) as with sqlite3."""
+
+    def __init__(self, **config) -> None:
+        import pymysql  # only needed when MySQL is configured
+
+        self.raw = pymysql.connect(
+            **config, charset="utf8mb4", cursorclass=pymysql.cursors.DictCursor,
+            client_flag=pymysql.constants.CLIENT.FOUND_ROWS,  # rowcount = rows matched, as in SQLite
+        )
+
+    def execute(self, sql: str, params: Sequence = ()):
+        cur = self.raw.cursor()
+        # None (not ()) so PyMySQL skips %-formatting when there are no parameters.
+        cur.execute(sql.replace("?", "%s"), tuple(params) or None)
+        return cur
+
+    def commit(self) -> None:
+        self.raw.commit()
+
+    def rollback(self) -> None:
+        self.raw.rollback()
+
+    def close(self) -> None:
+        self.raw.close()
+
+
+def get_connection(db_path: Optional[Path] = None):
+    if MYSQL is not None:
+        return MySQLConnection(**MYSQL)
+    conn = sqlite3.connect(str(db_path or DEFAULT_DB_PATH))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    return conn
+
+
+def _statements(path: Path) -> List[str]:
+    """Split a .sql file into statements: drop comment lines, split on ';' at the end of a line."""
+    text = "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("--"))
+    return [s.strip() for s in re.split(r";\s*$", text, flags=re.MULTILINE) if s.strip()]
+
+
+def ensure_database_initialized(db_path: Optional[Path] = None) -> None:
+    """Create the tables from schema.sql and load seed.sql the first time the app starts."""
+    if MYSQL is not None:
+        conn = get_connection()
+        try:
+            if conn.execute("SHOW TABLES LIKE 'hubs'").fetchone() is None:
+                for statement in _statements(SCHEMA_PATH) + _statements(SEED_PATH):
+                    conn.execute(statement)
+                conn.commit()
+        finally:
+            conn.close()
+        return
+    path = db_path or DEFAULT_DB_PATH
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = get_connection(path)
+        try:
+            conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+            conn.executescript(SEED_PATH.read_text(encoding="utf-8"))
+        finally:
+            conn.close()
+
+
+def _plain(value):
+    # MySQL returns SUM()/AVG() as Decimal; the app works with int/float like SQLite gives.
+    if isinstance(value, Decimal):
+        return int(value) if value == value.to_integral_value() else float(value)
+    return value
+
+
+def query_all(sql: str, params: Sequence = (), conn=None) -> List[Dict]:
+    """Run a SELECT on the given transaction connection, or on a short-lived one."""
+    c = conn or get_connection()
+    try:
+        return [{k: _plain(v) for k, v in dict(r).items()} for r in c.execute(sql, params).fetchall()]
+    finally:
+        if conn is None:
+            c.close()
+
+
+def query_one(sql: str, params: Sequence = (), conn=None) -> Optional[Dict]:
+    rows = query_all(sql, params, conn)
+    return rows[0] if rows else None
+
+
+def insert_row(conn, table: str, values: Dict) -> None:
+    """INSERT one row. table and keys are always code constants, never user input."""
+    columns = ", ".join(values)
+    marks = ", ".join("?" * len(values))
+    conn.execute(f"INSERT INTO {table} ({columns}) VALUES ({marks})", tuple(values.values()))
+
+
+class UnitOfWork:
+    """Transaction boundary matching the Data Access <<interface>> UnitOfWork.
+
+    Write transactions run one at a time, so check-then-update (e.g. "order still Pending?") is atomic:
+    SQLite takes its write lock with BEGIN IMMEDIATE; MySQL takes a named lock.
+    """
+
+    LOCK = "saigonbite_unit_of_work"
+
+    def __init__(self, db_path: Optional[Path] = None) -> None:
+        self._db_path = db_path or DEFAULT_DB_PATH
+        self.conn = None
+
+    def begin(self) -> None:
+        self.conn = get_connection(self._db_path)
+        if MYSQL is None:
+            self.conn.execute("BEGIN IMMEDIATE")
+        elif self.conn.execute("SELECT GET_LOCK(?, 10) AS ok", (self.LOCK,)).fetchone()["ok"] != 1:
+            self.conn.close()
+            self.conn = None
+            raise TimeoutError("Database is busy, please try again.")
+
+    def _finish(self, commit: bool) -> None:
+        if self.conn is None:
+            return
+        try:
+            self.conn.commit() if commit else self.conn.rollback()
+        finally:
+            if MYSQL is not None:
+                self.conn.execute("SELECT RELEASE_LOCK(?)", (self.LOCK,))
+            self.conn.close()
+            self.conn = None
+
+    def commit(self) -> None:
+        self._finish(commit=True)
+
+    def rollback(self) -> None:
+        self._finish(commit=False)
+
+    def __enter__(self) -> "UnitOfWork":
+        self.begin()
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self._finish(commit=exc_type is None)

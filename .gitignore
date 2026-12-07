@@ -6,12 +6,15 @@ __pycache__/
 venv/
 
 # SQLite runtime database (generated locally from schema.sql + seed.sql)
-database/*.db
-database/*.sqlite
-database/*.sqlite3
+src/infrastructure/database/*.db
+src/infrastructure/database/*.sqlite
+src/infrastructure/database/*.sqlite3
 
 # OS & IDE
 .DS_Store
 .vscode/
 .idea/
 *.swp
+
+# Local secrets (template: .env.example)
+.env

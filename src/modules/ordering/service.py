@@ -1,0 +1,271 @@
+"""Service - Ordering (place an order; confirm or reject an incoming order)."""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Dict, List, Optional, Tuple
+
+from modules.catalogue.crud import HubMenuItemRepository, HubRepository
+from modules.kitchen.crud import KitchenStaffRepository
+from modules.ordering.crud import CustomerRepository, OrderRepository, PaymentRepository, VoucherRepository
+from infrastructure.database.connection import UnitOfWork
+from modules.catalogue.models import Hub
+from modules.ordering.models import Customer, Order, SURCHARGE_VND, Voucher, allocate_discount, calculate_total
+from shared.common import DomainError, new_id, vn_now
+from modules.ordering.schemas import parse_quantity
+from shared.enums import CustomerType, OrderStatus, PaymentMethod, PaymentStatus
+
+Conn = Optional[sqlite3.Connection]
+
+
+def _to_customer(row: Dict) -> Customer:
+    return Customer(row["customer_id"], row["full_name"], row["preferred_language"], CustomerType(row["customer_type"]))
+
+
+class PlaceOrderController:
+    """UC1: browse a hub's menu, price the cart (FR-03) and submit a Pending order."""
+
+    def __init__(self) -> None:
+        self.customers = CustomerRepository()
+        self.hubs = HubRepository()
+        self.hub_items = HubMenuItemRepository()
+        self.vouchers = VoucherRepository()
+        self.orders = OrderRepository()
+        self.payments = PaymentRepository()
+
+    def get_form_data(self, customer_id: str = "", hub_id: str = "") -> Dict:
+        customer_row = self.customers.find_by_id(customer_id) if customer_id else None
+        hub = self.hubs.find_by_id(hub_id) if hub_id else None
+        customer = _to_customer(customer_row) if customer_row else None
+        return {
+            "customers": self.customers.find_all(),
+            "hubs": self.hubs.find_all(),
+            "customer": customer_row,
+            "hub": hub,
+            "menu": self.hub_items.find_orderable_for_hub(hub_id) if hub else [],
+            "addresses": self.customers.find_addresses(customer_id) if customer else [],
+            "payment_methods": [m.value for m in customer.get_allowed_payment_methods()] if customer else [],
+            "online_options": customer.get_online_payment_options() if customer else [],
+            "vouchers": self.vouchers.find_active(),
+        }
+
+    def quote(self, form: Dict[str, str], conn: Conn = None) -> Dict:
+        """Price the cart. Raises DomainError for anything that blocks the order (FR-07, unavailable items...).
+
+        An ineligible voucher does not block the quote: it is reported in voucher_error (A-01, exception 4.1a).
+        """
+        customer_row = self.customers.find_by_id(form.get("customer_id", ""), conn)
+        hub_row = self.hubs.find_by_id(form.get("hub_id", ""), conn)
+        if customer_row is None or hub_row is None:
+            raise DomainError("Choose a customer and a hub first.")
+        customer = _to_customer(customer_row)
+        hub = Hub(**hub_row)
+
+        menu = {m["hub_menu_item_id"]: m for m in self.hub_items.find_orderable_for_hub(hub.hub_id, conn)}
+        lines: List[Dict] = []
+        for key, value in form.items():
+            if not key.startswith("qty_") or not value.strip():
+                continue
+            quantity = parse_quantity(value)
+            if quantity == 0:
+                continue
+            item = menu.get(key[len("qty_"):])
+            if item is None:
+                raise DomainError("An item in the cart is no longer available at this hub. Please review the cart.")
+            lines.append({**item, "quantity": quantity, "line_total": quantity * item["base_price"]})
+        if not lines:
+            raise DomainError("Add at least one item to the order.")
+
+        address = next(
+            (a for a in self.customers.find_addresses(customer.customer_id, conn) if a["address_id"] == form.get("address_id")),
+            None,
+        )
+        if address is None:
+            raise DomainError("Choose a delivery address.")
+        contact = form.get("contact", "").strip()
+        if not contact:
+            raise DomainError("Enter a contact phone number for the shipper.")
+
+        method = form.get("payment_method", "")
+        if method not in [m.value for m in customer.get_allowed_payment_methods()]:
+            raise DomainError("Choose a payment method.")
+        online_option = form.get("online_option", "") if method == PaymentMethod.ONLINE else ""
+        if method == PaymentMethod.ONLINE and online_option not in customer.get_online_payment_options():
+            raise DomainError("Choose an online payment option.")
+
+        distance_km = hub.estimate_road_distance_km(address["latitude"], address["longitude"])
+        delivery_fee = hub.calculate_delivery_fee(distance_km)  # raises when out of range (FR-07)
+        item_subtotal = sum(line["line_total"] for line in lines)
+
+        voucher_code = form.get("voucher_code", "").strip()
+        voucher, allocations, voucher_error = self._apply_voucher(voucher_code, customer, hub, lines, conn)
+        voucher_discount = sum(allocations)
+        for line, share in zip(lines, allocations):
+            line["allocated_discount"] = share
+
+        return {
+            "customer_id": customer.customer_id,
+            "hub_id": hub.hub_id,
+            "hub_name": hub.name,
+            "address": address,
+            "contact": contact,
+            "distance_km": distance_km,
+            "lines": lines,
+            "item_subtotal": item_subtotal,
+            "delivery_fee": delivery_fee,
+            "surcharge": SURCHARGE_VND,
+            "voucher_code": voucher_code,
+            "voucher_id": voucher.voucher_id if voucher else None,
+            "voucher_discount": voucher_discount,
+            "voucher_error": voucher_error,
+            "total_amount": calculate_total(item_subtotal, delivery_fee, SURCHARGE_VND, voucher_discount),
+            "payment_method": method,
+            "online_option": online_option,
+        }
+
+    def _apply_voucher(
+        self, code: str, customer: Customer, hub: Hub, lines: List[Dict], conn: Conn
+    ) -> Tuple[Optional[Voucher], List[float], Optional[str]]:
+        no_discount = [0.0] * len(lines)
+        if not code:
+            return None, no_discount, None
+        row = self.vouchers.find_by_code(code, conn)
+        if row is None:
+            return None, no_discount, f"Voucher code {code} does not exist."
+        voucher = Voucher(**row)
+        eligible = [line["line_total"] if voucher.brand_id in (None, line["brand_id"]) else 0.0 for line in lines]
+        total_used, customer_used = self.vouchers.count_usages(voucher.voucher_id, customer.customer_id, conn)
+        try:
+            voucher.check_eligibility(vn_now(), hub.hub_id, sum(eligible), total_used, customer_used)
+        except DomainError as error:
+            return None, no_discount, str(error)
+        return voucher, allocate_discount(eligible, voucher.calculate_discount(sum(eligible))), None
+
+    def place_order(self, form: Dict[str, str]) -> str:
+        """Re-price and save the order in one transaction (6.1-6.3). Returns the new order id."""
+        with UnitOfWork() as uow:
+            quote = self.quote(form, uow.conn)  # re-verifies availability and price inside the transaction
+            if quote["voucher_error"]:
+                raise DomainError(quote["voucher_error"] + " Remove the code to order without a discount.")
+            if form.get("quoted_total") != f"{quote['total_amount']:.0f}":
+                raise DomainError("The price changed since you reviewed it. Please review the new price and confirm again.")
+
+            now = vn_now()
+            order_id = new_id("ord")
+            order = {
+                "order_id": order_id,
+                "customer_id": quote["customer_id"],
+                "hub_id": quote["hub_id"],
+                "voucher_id": quote["voucher_id"],
+                "delivery_address_id": quote["address"]["address_id"],
+                "status": OrderStatus.PENDING.value,
+                "placed_at": now,
+                "delivery_address": quote["address"]["full_address"],
+                "delivery_contact": quote["contact"],
+                "distance_km": quote["distance_km"],
+                "item_subtotal": quote["item_subtotal"],
+                "delivery_fee": quote["delivery_fee"],
+                "surcharge": quote["surcharge"],
+                "voucher_discount": quote["voucher_discount"],
+                "total_amount": quote["total_amount"],
+            }
+            items = [
+                {
+                    "order_item_id": new_id("oi"),
+                    "order_id": order_id,
+                    "menu_item_id": line["menu_item_id"],
+                    "hub_menu_item_id": line["hub_menu_item_id"],
+                    "item_name_at_order": line["name"],  # snapshot (A-08 / FR-24)
+                    "quantity": line["quantity"],
+                    "unit_price_at_order": line["base_price"],
+                    "allocated_discount": line["allocated_discount"],
+                }
+                for line in quote["lines"]
+            ]
+            self.orders.insert(uow.conn, order, items)
+
+            online = quote["payment_method"] == PaymentMethod.ONLINE
+            # shortcut: the online payment gateway is simulated and always approves; the decline path (6.2a)
+            # needs a real OnlinePaymentGateway.
+            self.payments.insert(
+                uow.conn,
+                {
+                    "payment_id": new_id("pay"),
+                    "order_id": order_id,
+                    "method": quote["payment_method"],
+                    "status": (PaymentStatus.PAID if online else PaymentStatus.UNPAID).value,
+                    "amount_due": quote["total_amount"],
+                    "amount_collected": quote["total_amount"] if online else None,
+                    "transaction_ref": new_id(quote["online_option"].split("/")[0].upper()) if online else None,
+                    "paid_at": now if online else None,
+                },
+            )
+            if quote["voucher_id"]:
+                self.vouchers.insert_usage(
+                    uow.conn,
+                    {
+                        "usage_id": new_id("vu"),
+                        "voucher_id": quote["voucher_id"],
+                        "customer_id": quote["customer_id"],
+                        "order_id": order_id,
+                        "used_at": now,
+                    },
+                )
+        return order_id
+
+
+def load_order_for_staff(conn: sqlite3.Connection, staff_id: str, order_id: str) -> Order:
+    """Kitchen staff may only act on orders at their own hub."""
+    staff = KitchenStaffRepository().find_by_id(staff_id)
+    row = OrderRepository().find_by_id(order_id, conn)
+    if staff is None or row is None or row["hub_id"] != staff["hub_id"]:
+        raise DomainError("That order was not found at your hub.")
+    return Order(**row)
+
+
+def staff_queue(staff_id: str, statuses: List[str]) -> Dict:
+    """Shared queue loader for UC2/UC3: the staff member's hub plus its orders (with items) in the given states."""
+    staff_repo, orders = KitchenStaffRepository(), OrderRepository()
+    staff = staff_repo.find_by_id(staff_id) if staff_id else None
+    data: Dict = {"staff_list": staff_repo.find_all(), "staff": staff, "hub": None, "orders": []}
+    if staff is None:
+        return data
+    data["hub"] = HubRepository().find_by_id(staff["hub_id"])
+    data["orders"] = orders.find_by_hub_and_status(staff["hub_id"], statuses)
+    items = orders.find_items([o["order_id"] for o in data["orders"]])
+    for order in data["orders"]:
+        order["items"] = items.get(order["order_id"], [])
+    return data
+
+
+class IncomingOrderController:
+    """UC2 (Iteration 2 scope): accept a Pending order, or reject it with a reason and refund online payments.
+
+    Item-availability and hub-capacity checks on acceptance are planned for Iteration 4.
+    """
+
+    def __init__(self) -> None:
+        self.orders = OrderRepository()
+        self.payments = PaymentRepository()
+
+    def get_queue(self, staff_id: str) -> Dict:
+        return staff_queue(staff_id, [OrderStatus.PENDING.value])
+
+    def accept(self, staff_id: str, order_id: str) -> str:
+        with UnitOfWork() as uow:
+            order = load_order_for_staff(uow.conn, staff_id, order_id)
+            order.accept(vn_now())
+            self.orders.save_progress(uow.conn, order)
+        return f"Order {order_id} accepted."
+
+    def reject(self, staff_id: str, order_id: str, reason: str) -> str:
+        with UnitOfWork() as uow:
+            order = load_order_for_staff(uow.conn, staff_id, order_id)
+            order.reject(reason)
+            self.orders.save_progress(uow.conn, order)
+            payment = self.payments.find_by_order(order_id, uow.conn)
+            if payment and payment["method"] == PaymentMethod.ONLINE and payment["status"] == PaymentStatus.PAID:
+                # FR-30. shortcut: refund is recorded locally; call a RefundGateway here once a provider exists.
+                self.payments.mark_refunded(uow.conn, payment["payment_id"], payment["amount_due"], vn_now())
+                return f"Order {order_id} rejected. Online payment of {payment['amount_due']:,.0f} VND refunded."
+        return f"Order {order_id} rejected."

@@ -2,7 +2,7 @@
 
 - **Issue:** `#2 [DB] Map persistent class sang bảng, viết schema.sql + seed.sql`
 - **Author:** Đinh Ngọc Hoa (`524K0031`)
-- **Database Engine:** SQLite 3 (`database/schema.sql`, `database/seed.sql`)
+- **Database Engine:** SQLite 3 (`src/infrastructure/database/schema.sql`, `seed.sql`)
 
 ---
 
