@@ -14,6 +14,11 @@ class LoginView:
         return render("auth/login.html", next_page=next_page, flash=flash, username=username, **page_context(None))
 
 
+class SignupView:
+    def render(self, hubs: List[Dict], flash: Optional[Dict] = None, form: Optional[Dict] = None) -> str:
+        return render("auth/signup.html", hubs=hubs, flash=flash, form=form or {}, **page_context(None))
+
+
 class AccountView:
     def render(self, user: SignedInUser) -> str:
         return render("auth/account.html", permissions=self._permissions(user.role), **page_context(user))

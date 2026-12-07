@@ -1,24 +1,31 @@
 {% extends "shared/base.html" %}
-{% from "shared/macros.html" import table %}
-{% set title = "Management Reports" %}
+{% from "shared/macros.html" import table, status_badge %}
+{% set title = "Reports" %}
 {% set active_path = "/reports" %}
 {% block content %}
-<h1>Produce Management Reports</h1>
-<div class="card"><h3>Orders by Status</h3>
-  {% call table(["Order Status", "Count"]) %}
-  {% for status, count in data.orders_by_status.items() %}<tr><td>{{ status }}</td><td>{{ count }}</td></tr>{% endfor %}
-  {% endcall %}
+<div class="page-head"><h1>Reports</h1><p>Read-only</p></div>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Orders</div><div class="stat-value">{{ data.orders_by_status.values()|sum }}</div></div>
+  <div class="stat"><div class="stat-label">Hubs</div><div class="stat-value">{{ data.hubs|length }}</div></div>
+  <div class="stat"><div class="stat-label">Item refunds</div><div class="stat-value">{{ data.refunds.item_refund_count }}</div></div>
+  <div class="stat"><div class="stat-label">Total refunded</div><div class="stat-value">{{ data.refunds.total_item_refunds|vnd }}</div></div>
 </div>
-<div class="card"><h3>Hub Workload Snapshot</h3>
-  {% call table(["Hub", "Active Workload", "Capacity Limit", "Status"]) %}
-  {% for h in data.hubs %}
-  <tr><td>{{ h.name }}</td><td>{{ h.active_workload }}</td><td>{{ h.capacity_limit }}</td>
-    <td>{{ "Accepting" if h.active_workload < h.capacity_limit else "Full" }}</td></tr>
-  {% endfor %}
-  {% endcall %}
-</div>
-<div class="card">
-  <h3>Refund Summary</h3>
-  <p>Recorded Item Refunds: <strong>{{ data.refunds.item_refund_count }}</strong> · Total Refunded: <strong>{{ data.refunds.total_item_refunds|vnd }}</strong></p>
+<div class="grid">
+  <div class="card">
+    <h3>Orders by status</h3>
+    {% call table(["Status", "#Orders"]) %}
+    {% for status, count in data.orders_by_status.items() %}<tr><td>{{ status_badge(status) }}</td><td class="num">{{ count }}</td></tr>{% endfor %}
+    {% endcall %}
+  </div>
+  <div class="card">
+    <h3>Hub workload</h3>
+    {% call table(["Hub", "#Active", "#Capacity", "Status"]) %}
+    {% for h in data.hubs %}
+    {% set full = h.active_workload >= h.capacity_limit %}
+    <tr><td>{{ h.name }}</td><td class="num">{{ h.active_workload }}</td><td class="num">{{ h.capacity_limit }}</td>
+      <td><span class="badge {{ "danger" if full else "ok" }}">{{ "Full" if full else "Accepting" }}</span></td></tr>
+    {% endfor %}
+    {% endcall %}
+  </div>
 </div>
 {% endblock %}

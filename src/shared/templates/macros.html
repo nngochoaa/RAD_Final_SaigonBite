@@ -1,30 +1,38 @@
 {# Small building blocks shared by every page. Import with: {% from "shared/macros.html" import notice, table %} #}
 
-{# Success (msg) or error (err) banner after an action. #}
+{# Success (msg) or error (err) banner after an action; role=status/alert so screen readers announce it. #}
 {% macro notice(flash) %}
 {% if flash and flash.get("err") %}
-<div class="notice error">{{ flash.err }}</div>
+<div class="notice error" role="alert">{{ flash.err }}</div>
 {% elif flash and flash.get("msg") %}
-<div class="notice">{{ flash.msg }}</div>
+<div class="notice" role="status">{{ flash.msg }}</div>
 {% endif %}
 {% endmacro %}
 
-{# A table whose rows come from the {% call %} body; shows "No records found." when the body has no rows.
-   {% call table(["Order", "Status"]) %}{% for o in orders %}<tr><td>...</td></tr>{% endfor %}{% endcall %} #}
-{% macro table(headers) %}
+{# A table whose rows come from the {% call %} body; shows an empty state when the body has no rows.
+   {% call table(["Order", "Status"]) %}{% for o in orders %}<tr><td>...</td></tr>{% endfor %}{% endcall %}
+   A header starting with "#" is right-aligned for numbers: "#Total". #}
+{% macro table(headers, empty="Nothing here yet.") %}
 {% set rows = caller() %}
 {% if rows.strip() %}
+<div class="table-wrap">
 <table>
-  <thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+  <thead><tr>{% for header in headers %}
+    {% if header.startswith("#") %}<th class="num" scope="col">{{ header[1:] }}</th>{% else %}<th scope="col">{{ header }}</th>{% endif %}
+  {% endfor %}</tr></thead>
   <tbody>{{ rows }}</tbody>
 </table>
+</div>
 {% else %}
-<p>No records found.</p>
+<p class="empty">{{ empty }}</p>
 {% endif %}
 {% endmacro %}
 
+{# Coloured pill for an order / delivery / payment state, e.g. status_badge("Preparing"). #}
+{% macro status_badge(status) %}<span class="badge {{ status|lower }}">{{ status }}</span>{% endmacro %}
+
 {# A one-button form that posts hidden fields, e.g. a Delete button in a table row. #}
-{% macro post_button(action, fields, label, css="btn", confirm="") %}
+{% macro post_button(action, fields, label, css="btn small", confirm="") %}
 <form class="inline" method="post" action="{{ action }}">
   {% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
   <button class="{{ css }}" type="submit"{% if confirm %} onclick="return confirm('{{ confirm }}')"{% endif %}>{{ label }}</button>
