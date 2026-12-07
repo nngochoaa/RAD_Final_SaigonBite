@@ -38,7 +38,6 @@ class PlaceOrderController:
         hub = self.hubs.find_by_id(hub_id) if hub_id else None
         customer = _to_customer(customer_row) if customer_row else None
         return {
-            "customers": self.customers.find_all(),
             "hubs": self.hubs.find_all(),
             "customer": customer_row,
             "hub": hub,
@@ -227,7 +226,7 @@ def staff_queue(staff_id: str, statuses: List[str]) -> Dict:
     """Shared queue loader for UC2/UC3: the staff member's hub plus its orders (with items) in the given states."""
     staff_repo, orders = KitchenStaffRepository(), OrderRepository()
     staff = staff_repo.find_by_id(staff_id) if staff_id else None
-    data: Dict = {"staff_list": staff_repo.find_all(), "staff": staff, "hub": None, "orders": []}
+    data: Dict = {"staff": staff, "hub": None, "orders": []}
     if staff is None:
         return data
     data["hub"] = HubRepository().find_by_id(staff["hub_id"])

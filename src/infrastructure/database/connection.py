@@ -10,7 +10,7 @@ import re
 import sqlite3
 from decimal import Decimal
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Set
 
 from infrastructure.config import settings
 from infrastructure.config.settings import DB_PATH, SCHEMA_PATH, SEED_PATH
@@ -65,27 +65,37 @@ def _statements(path: Path) -> List[str]:
     return [s.strip() for s in re.split(r";\s*$", text, flags=re.MULTILINE) if s.strip()]
 
 
-def ensure_database_initialized(db_path: Optional[Path] = None) -> None:
-    """Create the tables from schema.sql and load seed.sql the first time the app starts."""
+def _existing_tables(conn) -> Set[str]:
     if MYSQL is not None:
-        conn = get_connection()
-        try:
-            if conn.execute("SHOW TABLES LIKE 'hubs'").fetchone() is None:
-                for statement in _statements(SCHEMA_PATH) + _statements(SEED_PATH):
-                    conn.execute(statement)
-                conn.commit()
-        finally:
-            conn.close()
-        return
+        return {next(iter(row.values())) for row in conn.execute("SHOW TABLES").fetchall()}
+    return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+
+
+def _table_of(statement: str) -> str:
+    """The table a CREATE TABLE / CREATE INDEX ... ON / INSERT INTO statement writes to."""
+    match = re.match(r"(?:CREATE TABLE IF NOT EXISTS|CREATE INDEX \w+ ON|INSERT INTO)\s+(\w+)", statement, re.IGNORECASE)
+    return match.group(1) if match else ""
+
+
+def ensure_database_initialized(db_path: Optional[Path] = None) -> None:
+    """Create every table from schema.sql that the database lacks, with its rows from seed.sql.
+
+    A new database gets everything; an older one also gets tables added to schema.sql since it was made.
+    shortcut: changes to columns of existing tables are not applied (reset the database for those);
+    switch to a migration tool such as Alembic once the schema changes often.
+    """
     path = db_path or DEFAULT_DB_PATH
-    if not path.exists():
+    if MYSQL is None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        conn = get_connection(path)
-        try:
-            conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
-            conn.executescript(SEED_PATH.read_text(encoding="utf-8"))
-        finally:
-            conn.close()
+    conn = get_connection(path)
+    try:
+        existing = _existing_tables(conn)
+        for statement in _statements(SCHEMA_PATH) + _statements(SEED_PATH):
+            if _table_of(statement) not in existing:
+                conn.execute(statement)
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def _plain(value):

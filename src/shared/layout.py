@@ -15,6 +15,7 @@ def render_page(title: str, active_path: str, body_html: str) -> str:
         ("/deliveries", "Deliver"),
         ("/catalogue", "Catalogue"),
         ("/reports", "Reports"),
+        ("/login", "Account"),
     ]
     nav_links = []
     for path, label in nav_items:
@@ -173,17 +174,6 @@ def options(pairs: List[Tuple[str, str]], selected: str = "", placeholder: str =
         sel = " selected" if value == selected else ""
         out.append(f'<option value="{esc(value)}"{sel}>{esc(label)}</option>')
     return "".join(out)
-
-
-def staff_picker(action: str, staff_list: List[Dict], staff_id: str) -> str:
-    """shortcut: kitchen staff pick who they are; replace with login once authentication exists (NFR-02)."""
-    pairs = [(s["staff_id"], f'{s["full_name"]} — {s["hub_name"]}') for s in staff_list]
-    return f"""
-    <form class="card inline" method="get" action="{esc(action)}">
-      <label for="staff_id">Kitchen staff</label>
-      <select id="staff_id" name="staff_id">{options(pairs, staff_id, "Choose staff member")}</select>
-      <button class="btn" type="submit">Open queue</button>
-    </form>"""
 
 
 def render_table(headers: List[str], rows: List[List[object]]) -> str:

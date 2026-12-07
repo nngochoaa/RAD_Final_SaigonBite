@@ -1,6 +1,6 @@
 """Scenario tests for Iteration 2 (ordering -> kitchen) and Iteration 3 (catalogue + full ordering rules).
 
-Run from the project folder:  python -m unittest discover -s tests -v
+Run from the project folder:  python -m unittest discover -s src/tests -v
 Each test gets a fresh SQLite database built from src/infrastructure/database/schema.sql + seed.sql.
 To run them on MySQL instead (docker compose up db), set MYSQL_HOST=127.0.0.1, MYSQL_USER=root,
 MYSQL_PASSWORD=root: each test then rebuilds a separate database named saigonbite_test.
@@ -8,6 +8,8 @@ MYSQL_PASSWORD=root: each test then rebuilds a separate database named saigonbit
 
 from __future__ import annotations
 
+import http.cookiejar
+import re
 import socket
 import sys
 import tempfile
@@ -20,12 +22,14 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # src/
 
 import main  # noqa: E402
 import uvicorn  # noqa: E402
 import modules.ordering.service as ordering_service  # noqa: E402
 import infrastructure.database.connection as db  # noqa: E402
+from modules.auth.dependencies import SESSION_COOKIE  # noqa: E402
+from modules.auth.models import CRUD_CHECK, ROLE_LABELS, Role, UseCase, is_allowed  # noqa: E402
 from modules.catalogue.service import CatalogueManagementController  # noqa: E402
 from modules.kitchen.service import OrderPreparationController  # noqa: E402
 from modules.ordering.service import IncomingOrderController, PlaceOrderController  # noqa: E402
@@ -35,6 +39,9 @@ from infrastructure.database.connection import ensure_database_initialized  # no
 from shared.common import DomainError  # noqa: E402
 
 NOW = "2026-12-07 12:00:00"
+# Sign-in cookie values of seeded accounts, one per role
+CUSTOMER, KITCHEN, SHIPPER = "customer:cust-local-01", "kitchen_staff:staff-q1-01", "shipper:shipper-01"
+ADMIN, MANAGER, OFFICE = "admin:admin-01", "manager:manager-01", "office_staff:office-01"
 
 
 class SeededDatabaseTest(unittest.TestCase):
@@ -281,7 +288,22 @@ class Iteration3CatalogueTest(SeededDatabaseTest):
         self.assertNotIn("item-banh-mi", [m["menu_item_id"] for m in menu])
 
 
-class HttpSmokeTest(SeededDatabaseTest):
+class DatabaseUpgradeTest(SeededDatabaseTest):
+    def test_tables_added_later_are_created_with_their_seed_rows(self):
+        conn = db.get_connection()
+        conn.execute("DROP TABLE managers")  # as in a database made before managers existed
+        conn.execute("UPDATE orders SET status = 'Accepted' WHERE order_id = 'ord-001'")
+        conn.commit()
+        conn.close()
+        ensure_database_initialized(db.DEFAULT_DB_PATH)
+        self.assertEqual(self.query("SELECT manager_id FROM managers"), [{"manager_id": "manager-01"}])
+        # existing tables keep their data and are not seeded again
+        self.assertEqual(self.query("SELECT status FROM orders WHERE order_id = 'ord-001'")[0]["status"], "Accepted")
+
+
+class LiveServerTest(SeededDatabaseTest):
+    """Runs the real app with uvicorn; requests can carry the sign-in cookie of a seeded account."""
+
     def setUp(self) -> None:
         super().setUp()
         with socket.socket() as probe:  # pick a free port
@@ -298,29 +320,131 @@ class HttpSmokeTest(SeededDatabaseTest):
             time.sleep(0.05)
         self.base = f"http://127.0.0.1:{port}"
 
-    def get(self, path: str) -> str:
-        with urllib.request.urlopen(self.base + path) as response:
-            return response.read().decode("utf-8")
+    def call(self, path: str, data=None, as_user: str = ""):
+        """GET (or POST when data is given) and follow redirects. Returns (status, page)."""
+        request = urllib.request.Request(self.base + path, urllib.parse.urlencode(data).encode() if data is not None else None)
+        if as_user:
+            request.add_header("Cookie", f"{SESSION_COOKIE}={as_user}")
+        try:
+            with urllib.request.urlopen(request) as response:
+                return response.status, response.read().decode("utf-8")
+        except urllib.error.HTTPError as error:
+            return error.code, error.read().decode("utf-8")
 
+
+class HttpSmokeTest(LiveServerTest):
     def test_pages_render(self):
-        for path in ["/", "/place-order?customer_id=cust-local-01&hub_id=hub-q1", "/incoming-orders?staff_id=staff-q1-01",
-                     "/kitchen?staff_id=staff-q1-01", "/catalogue", "/deliveries", "/reports", "/health"]:
-            with self.subTest(path=path):
-                self.assertTrue(self.get(path))
+        for path, user in [("/", ""), ("/health", ""), ("/login", ""), ("/place-order?hub_id=hub-q1", CUSTOMER),
+                           ("/incoming-orders", KITCHEN), ("/kitchen", KITCHEN), ("/catalogue", ADMIN),
+                           ("/deliveries", SHIPPER), ("/reports", MANAGER), ("/login", MANAGER)]:
+            with self.subTest(path=path, user=user):
+                self.assertEqual(self.call(path, as_user=user)[0], 200)
 
     def test_post_action_redirects_with_message(self):
-        data = urllib.parse.urlencode({"staff_id": "staff-q1-01", "order_id": "ord-001"}).encode()
-        page = urllib.request.urlopen(self.base + "/incoming-orders/accept", data=data).read().decode("utf-8")
+        status, page = self.call("/incoming-orders/accept", {"order_id": "ord-001"}, KITCHEN)
+        self.assertEqual(status, 200)
         self.assertIn("Order ord-001 accepted.", page)
 
     def test_preview_then_confirm_through_http(self):
         fields = self.order_form(action="preview")
-        page = urllib.request.urlopen(self.base + "/place-order", data=urllib.parse.urlencode(fields).encode()).read().decode()
+        page = self.call("/place-order", fields, CUSTOMER)[1]
         self.assertIn("Price breakdown", page)
         self.assertIn('name="quoted_total" value="182000"', page)
         fields.update(action="confirm", quoted_total="182000")
-        page = urllib.request.urlopen(self.base + "/place-order", data=urllib.parse.urlencode(fields).encode()).read().decode()
-        self.assertIn("placed and sent to the hub", page)
+        self.assertIn("placed and sent to the hub", self.call("/place-order", fields, CUSTOMER)[1])
+
+
+class PermissionMatrixTest(unittest.TestCase):
+    """The CRUD Check sheet: an operation is allowed only for the listed role and use case."""
+
+    def test_cells_from_the_sheet(self):
+        cases = [
+            (Role.KITCHEN_STAFF, UseCase.CONFIRM_REJECT, "Order", "U", True),
+            (Role.KITCHEN_STAFF, UseCase.REPORTS, "Order", "R", False),  # same entity, wrong use case
+            (Role.KITCHEN_STAFF, UseCase.CONFIRM_REJECT, "Order", "C", False),
+            (Role.MANAGER, UseCase.REPORTS, "Order", "R", True),
+            (Role.MANAGER, UseCase.REPORTS, "Order", "U", False),  # read-only actor
+            (Role.ADMIN, UseCase.MANAGE_CATALOGUE, "Brand", "D", True),
+            (Role.CUSTOMER, UseCase.MANAGE_CATALOGUE, "Brand", "R", False),
+            (Role.CUSTOMER, UseCase.PLACE_ORDER, "Order", "C", True),
+            (Role.SHIPPER, UseCase.DELIVER_ORDER, "Delivery", "C", False),  # created by the system
+        ]
+        for role, use_case, entity, operation, expected in cases:
+            with self.subTest(role=role, use_case=use_case, entity=entity, operation=operation):
+                self.assertIs(is_allowed(role, use_case, entity, operation), expected)
+
+    def test_every_actor_in_the_sheet_has_rows(self):
+        self.assertEqual({role for role, _ in CRUD_CHECK}, set(ROLE_LABELS))
+        self.assertEqual(len(CRUD_CHECK), 22)  # 21 sheet rows, "Order & Payment" split in two
+
+
+class AccessControlTest(LiveServerTest):
+    """NFR-02: every operation the matrix does not allow is refused."""
+
+    PAGES = {
+        "/place-order": CUSTOMER,
+        "/incoming-orders": KITCHEN,
+        "/kitchen": KITCHEN,
+        "/deliveries": SHIPPER,
+        "/catalogue": ADMIN,
+        "/reports": MANAGER,
+    }
+
+    def test_signed_out_users_must_sign_in(self):
+        for path in self.PAGES:
+            with self.subTest(path=path):
+                status, page = self.call(path)
+                self.assertEqual(status, 401)
+                self.assertIn('href="/login"', page)
+
+    def test_each_page_only_for_its_role(self):
+        for path, owner in self.PAGES.items():
+            for user in [CUSTOMER, KITCHEN, SHIPPER, ADMIN, MANAGER, OFFICE]:
+                with self.subTest(path=path, user=user):
+                    self.assertEqual(self.call(path, as_user=user)[0], 200 if user == owner else 403)
+
+    def test_refused_actions_change_nothing(self):
+        actions = [
+            ("/incoming-orders/accept", {"order_id": "ord-001"}, MANAGER),
+            ("/incoming-orders/reject", {"order_id": "ord-001", "reason": "x"}, CUSTOMER),
+            ("/kitchen/start", {"order_id": "ord-003"}, SHIPPER),
+            ("/catalogue/brand/delete", {"brand_id": "brand-banhmi"}, CUSTOMER),
+            ("/catalogue/item/save", {"brand_id": "brand-pho", "name": "New", "base_price": "1000"}, KITCHEN),
+            ("/catalogue/hub-item/unassign", {"hub_id": "hub-q1", "menu_item_id": "mi-pho-01"}, MANAGER),
+        ]
+        before = self.snapshot()
+        for path, data, user in actions:
+            with self.subTest(path=path, user=user):
+                self.assertEqual(self.call(path, data, user)[0], 403)
+        self.assertEqual(self.snapshot(), before)
+
+    def snapshot(self):
+        return [self.query(f"SELECT * FROM {table}") for table in ("orders", "brands", "menu_items", "hub_menu_items")]
+
+    def test_unknown_account_is_not_signed_in(self):
+        self.assertEqual(self.call("/catalogue", as_user="admin:nobody")[0], 401)
+        self.assertEqual(self.call("/catalogue", as_user="manager:admin-01")[0], 401)  # id from another role
+
+    def test_customer_orders_only_for_themself(self):
+        fields = self.order_form(customer_id="cust-local-02", action="preview")
+        page = self.call("/place-order", fields, CUSTOMER)[1]
+        fields.update(action="confirm", quoted_total=re.search(r'name="quoted_total" value="(\d+)"', page).group(1))
+        self.assertIn("placed and sent to the hub", self.call("/place-order", fields, CUSTOMER)[1])
+        newest = self.query("SELECT customer_id FROM orders ORDER BY placed_at DESC, order_id DESC LIMIT 1")[0]
+        self.assertEqual(newest["customer_id"], "cust-local-01")
+
+    def test_kitchen_staff_act_only_at_their_hub(self):
+        self.call("/incoming-orders/accept", {"order_id": "ord-001"}, "kitchen_staff:staff-q3-01")  # ord-001 is at hub-q1
+        self.assertEqual(self.query("SELECT status FROM orders WHERE order_id = 'ord-001'")[0]["status"], "Pending")
+
+    def test_sign_in_and_out(self):
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        signed_in = browser.open(self.base + "/login", urllib.parse.urlencode({"role": "admin", "user_id": "admin-01"}).encode())
+        self.assertTrue(signed_in.url.endswith("/catalogue"))
+        self.assertIn("Signed out.", browser.open(self.base + "/logout", b"").read().decode())
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            browser.open(self.base + "/catalogue")
+        self.assertEqual(refused.exception.code, 401)
 
 
 if __name__ == "__main__":

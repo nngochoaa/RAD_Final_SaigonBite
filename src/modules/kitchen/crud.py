@@ -9,11 +9,6 @@ from infrastructure.database.connection import query_all, query_one
 
 
 class KitchenStaffRepository:
-    def find_all(self) -> List[Dict]:
-        return query_all(
-            "SELECT ks.*, h.name AS hub_name FROM kitchen_staff ks JOIN hubs h ON h.hub_id = ks.hub_id ORDER BY h.name"
-        )
-
     def find_by_id(self, staff_id: str) -> Optional[Dict]:
         return query_one("SELECT * FROM kitchen_staff WHERE staff_id = ?", (staff_id,))
 
