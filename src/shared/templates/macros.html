@@ -1,0 +1,32 @@
+{# Small building blocks shared by every page. Import with: {% from "shared/macros.html" import notice, table %} #}
+
+{# Success (msg) or error (err) banner after an action. #}
+{% macro notice(flash) %}
+{% if flash and flash.get("err") %}
+<div class="notice error">{{ flash.err }}</div>
+{% elif flash and flash.get("msg") %}
+<div class="notice">{{ flash.msg }}</div>
+{% endif %}
+{% endmacro %}
+
+{# A table whose rows come from the {% call %} body; shows "No records found." when the body has no rows.
+   {% call table(["Order", "Status"]) %}{% for o in orders %}<tr><td>...</td></tr>{% endfor %}{% endcall %} #}
+{% macro table(headers) %}
+{% set rows = caller() %}
+{% if rows.strip() %}
+<table>
+  <thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+  <tbody>{{ rows }}</tbody>
+</table>
+{% else %}
+<p>No records found.</p>
+{% endif %}
+{% endmacro %}
+
+{# A one-button form that posts hidden fields, e.g. a Delete button in a table row. #}
+{% macro post_button(action, fields, label, css="btn", confirm="") %}
+<form class="inline" method="post" action="{{ action }}">
+  {% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <button class="{{ css }}" type="submit"{% if confirm %} onclick="return confirm('{{ confirm }}')"{% endif %}>{{ label }}</button>
+</form>
+{% endmacro %}

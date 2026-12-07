@@ -1,11 +1,12 @@
-"""Business logic - Auth: sign in as an account and recognise it on later requests."""
+"""Business logic - Auth: check a username and password, and find the signed-in user on later requests."""
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
-from modules.auth.crud import ACCOUNT_TABLES, AccountRepository
+from modules.auth.crud import AccountRepository
 from modules.auth.models import SignedInUser
+from modules.auth.passwords import verify_password
 from shared.common import DomainError
 
 
@@ -13,21 +14,21 @@ class AuthController:
     def __init__(self) -> None:
         self.accounts = AccountRepository()
 
-    def list_accounts(self) -> Dict[str, List[Dict]]:
-        return {role: self.accounts.find_all(role) for role in ACCOUNT_TABLES}
-
-    def sign_in(self, role: str, user_id: str) -> SignedInUser:
-        user = self.resolve(self.token(role, user_id))
+    def sign_in(self, username: str, password: str) -> SignedInUser:
+        account = self.accounts.find_by_username(username.strip())
+        user = self._user(account) if account and verify_password(password, account["password_hash"]) else None
         if user is None:
-            raise DomainError("Unknown account.")
+            # Same message for an unknown user, a wrong password and a locked account: do not reveal which.
+            raise DomainError("Wrong username or password.")
         return user
 
-    @staticmethod
-    def token(role: str, user_id: str) -> str:
-        return f"{role}:{user_id}"
+    def find_user(self, username: str) -> Optional[SignedInUser]:
+        """The user for a signed-in username, or None if the account is gone or locked."""
+        account = self.accounts.find_by_username(username)
+        return self._user(account) if account else None
 
-    def resolve(self, token: str) -> Optional[SignedInUser]:
-        """The signed-in user for a session token, or None if it names no existing account."""
-        role, _, user_id = token.partition(":")
-        row = self.accounts.find(role, user_id) if user_id else None
-        return SignedInUser(role, row["user_id"], row["full_name"]) if row else None
+    def _user(self, account: Dict) -> Optional[SignedInUser]:
+        if not account["is_active"]:
+            return None
+        person = self.accounts.find_person(account["role"], account["person_id"])
+        return SignedInUser(account["role"], person["person_id"], person["full_name"], account["username"]) if person else None

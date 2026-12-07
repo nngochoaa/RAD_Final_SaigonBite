@@ -25,7 +25,7 @@ CanDecide = Annotated[SignedInUser, Depends(require(UseCase.CONFIRM_REJECT, "Ord
 
 @router.get("/place-order", response_class=HTMLResponse)
 def place_order_page(user: CanOrder, flash: Notice, hub_id: str = "") -> str:
-    return PlaceOrderView().render(PlaceOrderController().get_form_data(user.user_id, hub_id), flash)
+    return PlaceOrderView().render(user, PlaceOrderController().get_form_data(user.user_id, hub_id), flash)
 
 
 @router.post("/place-order", response_class=HTMLResponse, response_model=None)
@@ -47,12 +47,12 @@ def place_order(user: CanOrder, form: Annotated[Dict[str, str], Depends(form_fie
     except DomainError as error:
         flash = flash or {"err": str(error)}
     data = controller.get_form_data(form.get("customer_id", ""), form.get("hub_id", ""))
-    return PlaceOrderView().render(data, flash, form, quote)
+    return PlaceOrderView().render(user, data, flash, form, quote)
 
 
 @router.get("/incoming-orders", response_class=HTMLResponse)
 def incoming_orders_page(user: CanViewIncoming, flash: Notice) -> str:
-    return IncomingOrderView().render(IncomingOrderController().get_queue(user.user_id), flash)
+    return IncomingOrderView().render(user, IncomingOrderController().get_queue(user.user_id), flash)
 
 
 @router.post("/incoming-orders/accept")

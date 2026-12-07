@@ -17,4 +17,4 @@ router = APIRouter(tags=["reporting"])
 
 @router.get("/reports", response_class=HTMLResponse)
 def reports_page(user: Annotated[SignedInUser, Depends(require(UseCase.REPORTS, "Order", "R"))]) -> str:
-    return ManagementReportView().render(ManagementReportController().get_skeleton_data())
+    return ManagementReportView().render(user, ManagementReportController().get_skeleton_data())

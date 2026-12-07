@@ -23,7 +23,7 @@ User = Annotated[Optional[SignedInUser], Depends(current_user)]  # for actions w
 
 @router.get("", response_class=HTMLResponse)
 def catalogue_page(user: CanView, flash: Annotated[Dict[str, str], Depends(notice)]) -> str:
-    return CatalogueManagementView().render(Catalogue().get_data(), flash)
+    return CatalogueManagementView().render(user, Catalogue().get_data(), flash)
 
 
 @router.post("/brand/save")

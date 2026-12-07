@@ -3,7 +3,7 @@
 Hệ thống quản lý đặt món và giao nhận tập trung tại các Hub (**SaigonBite**) — đồ án môn Requirements Analysis & Design (RAD).
 
 ## Tech Stack
-- **Backend & Web UI:** Python 3 + FastAPI (chạy bằng uvicorn), HTML render phía server
+- **Backend & Web UI:** Python 3 + FastAPI (chạy bằng uvicorn); giao diện là template **Jinja2** do server render, CSS trong `src/shared/static/`
 - **Thư viện:** `requirements.txt` (`fastapi`, `uvicorn`, `python-multipart` để đọc form)
 - **Database:** MySQL 8 chạy trong container riêng (Docker); chạy local không Docker thì dùng SQLite. Cùng một `schema.sql` + `seed.sql` (SQL viết theo cú pháp chạy được trên cả hai)
 - **Docker:** `Dockerfile` (app) + `docker-compose.yml` (app + MySQL)
@@ -42,8 +42,8 @@ RAD_Final_SaigonBite/
     │   ├── delivery/         #   Deliver Order
     │   ├── catalogue/        #   Manage Brands & Menu Items
     │   ├── reporting/        #   Management Reports
-    │   ├── dashboard/        #   Trang chủ, /health
-    │   └── auth/             #   Đăng nhập + bảng quyền theo sheet CRUD Check (NFR-02)
+    │   ├── dashboard/        #   Trang giới thiệu, /health
+    │   └── auth/             #   Đăng nhập (mật khẩu, phiên ký), menu theo vai trò, bảng quyền CRUD Check (NFR-02)
     ├── infrastructure/       # Kỹ thuật dùng chung, không chứa quy tắc nghiệp vụ
     │   ├── config/settings.py      # HOST, PORT, kết nối MySQL (MYSQL_*), đường dẫn SQLite
     │   ├── database/               # RDBMS dùng chung cho mọi module
@@ -53,11 +53,13 @@ RAD_Final_SaigonBite/
     │   │   └── saigonbite.db       #   (SQLite, tự sinh khi chạy local, không commit)
     │   └── web/
     │       ├── response.py         #   Redirect kèm thông báo (Post/Redirect/Get), đọc form
-    │       └── middleware.py       #   Middleware chạy quanh mọi request (giới hạn kích thước form)
+    │       ├── middleware.py       #   Middleware chạy quanh mọi request (giới hạn kích thước form)
+    │       └── templates.py        #   Cấu hình Jinja2: render("ordering/place_order.html", ...)
     └── shared/               # Dùng chung giữa các module
         ├── common.py         #   DomainError, vn_now (giờ Việt Nam), new_id
         ├── enums.py          #   Enum trạng thái dùng chung
-        └── layout.py         #   Khung HTML, render_table, form helpers
+        ├── templates/        #   base.html (khung trang + menu), macros.html (notice, table, post_button)
+        └── static/css/style.css  # CSS chung, phục vụ ở /static/css/style.css
 ```
 
 Mỗi module có cùng bố cục (file nào không có nội dung thì không tạo, vd. `reporting/` chưa có `crud.py`):
@@ -66,10 +68,16 @@ Mỗi module có cùng bố cục (file nào không có nội dung thì không t
 |---|---|---|
 | `router.py` | HTTP edge: URL, redirect, status code | `router = APIRouter()`, `@router.get("/kitchen")` |
 | `schemas.py` | Hợp đồng request/response: đọc & kiểm tra dữ liệu form, DTO | `parse_quantity`, `UseCaseCardDTO` |
-| `views.py` | Render HTML | `PlaceOrderView` |
+| `views.py` | Chọn template và truyền dữ liệu cho nó | `PlaceOrderView` |
+| `templates/*.html` | Giao diện (Jinja2), kế thừa `shared/base.html` | `templates/place_order.html` |
 | `service.py` | Business logic điều phối use case, không biết HTTP | `PlaceOrderController` |
 | `models.py` | Entity & quy tắc nghiệp vụ, khớp với bảng trong DB | `Order`, `Voucher`, `Hub` |
 | `crud.py` | Đọc/ghi database, không chứa quy tắc nghiệp vụ | `OrderRepository` |
+
+Giao diện (Jinja2):
+- Mỗi module để file `.html` trong `modules/<module>/templates/` và gọi chúng bằng tên `"<module>/<file>.html"`. Khung trang chung là `shared/base.html`.
+- Sửa giao diện chỉ cần sửa file `.html`/`.css`, không đụng Python. Mọi `{{ giá trị }}` được tự escape HTML.
+- Template dùng biến không tồn tại sẽ báo lỗi ngay (StrictUndefined) thay vì in ra chuỗi rỗng.
 
 Quy tắc phụ thuộc:
 - `main.py` → `api.py` → `modules/*/router.py` → `schemas` / `service` / `views` → `crud` → `infrastructure/database`.
@@ -121,10 +129,11 @@ Mở trình duyệt tại: **http://127.0.0.1:8000** · Tài liệu API tự sin
 
 Các trang (cột phải là vai trò được vào, theo sheet **CRUD Check**):
 
-| Trang | Use case | Vai trò |
+| Trang | Nội dung | Ai vào được |
 |---|---|---|
-| `/` | Trang chủ (kiểm tra DB & link tới các module) | Ai cũng vào được |
-| `/login` | Đăng nhập / đăng xuất, xem quyền của mình | Ai cũng vào được |
+| `/` | Trang giới thiệu (brand, hub). Đã đăng nhập thì chuyển thẳng tới trang đầu tiên của mình | Khách vãng lai |
+| `/login` | Đăng nhập bằng username + mật khẩu | Ai cũng vào được |
+| `/account` | Thông tin tài khoản và bảng quyền của mình | Mọi người đã đăng nhập |
 | `/place-order` | Place an Order | Customer |
 | `/incoming-orders` | Confirm or Reject an Incoming Order | Kitchen Staff |
 | `/kitchen` | Prepare an Order and Mark It Ready | Kitchen Staff |
@@ -133,12 +142,24 @@ Các trang (cột phải là vai trò được vào, theo sheet **CRUD Check**):
 | `/reports` | Produce Management Reports | Manager |
 | `/health` | JSON health check | Ai cũng vào được |
 
-### Phân quyền (NFR-02)
-- Vào `/login` và chọn một tài khoản có sẵn trong dữ liệu mẫu (đăng nhập demo, chưa có mật khẩu vì use case "Manage user accounts" chưa làm).
-- Bảng quyền nằm ở `src/modules/auth/models.py` (`CRUD_CHECK`), chép từng dòng từ sheet CRUD Check: mỗi vai trò chỉ được Create/Read/Update/Delete một entity **trong đúng use case** ghi ở ô đó. Ví dụ Kitchen Staff đọc được Order trong Confirm/Reject nhưng không xem được báo cáo; Manager chỉ đọc.
-- Mỗi route khai báo quyền cần có, ví dụ `Depends(require(UseCase.CONFIRM_REJECT, "Order", "U"))`. Chưa đăng nhập → 401, không đủ quyền → 403 (trang HTML có link đăng nhập).
+### Đăng nhập và phân quyền (NFR-02)
+Tài khoản mẫu (mật khẩu chung cho mọi tài khoản demo: `SaigonBite@2026`):
+
+| Vai trò | Username |
+|---|---|
+| Customer | `anh.nguyen`, `bao.tran`, `emily.carter`, `kenji.takahashi` |
+| Kitchen Staff | `hung.le` (hub Q1), `mai.pham` (hub Q3), `tung.vo` (hub Bình Thạnh) |
+| Shipper | `phuoc.nguyen`, `nam.dang`, `khoa.bui` |
+| Administrator | `khai.tran`, `hoa.dinh` |
+| Manager | `linh.hoang` |
+| Office Staff | `truc.ngo` (chưa có trang nào, chỉ có `/account`) |
+
+- Tài khoản nằm trong bảng `user_accounts` (username, mật khẩu băm PBKDF2-SHA256, vai trò, `person_id` trỏ tới người trong bảng của vai trò đó, `is_active`). Khoá tài khoản (`is_active = 0`) thì người đó bị đăng xuất ngay ở request tiếp theo.
+- Phiên đăng nhập là cookie `httponly` được ký bằng `SECRET_KEY` (đặt trong `.env`) và hết hạn sau 12 giờ, nên không sửa hay giả được trên trình duyệt.
+- Menu chỉ hiện các trang vai trò đó được vào (`src/modules/auth/navigation.py`). Chưa đăng nhập mà mở trang cần quyền thì được chuyển tới `/login`, đăng nhập xong quay lại đúng trang đó. Đăng nhập rồi nhưng không đủ quyền thì báo 403.
+- Bảng quyền nằm ở `src/modules/auth/models.py` (`CRUD_CHECK`), chép từng dòng từ sheet CRUD Check: mỗi vai trò chỉ được Create/Read/Update/Delete một entity **trong đúng use case** ghi ở ô đó. Mỗi route khai báo quyền cần có, ví dụ `Depends(require(UseCase.CONFIRM_REJECT, "Order", "U"))`.
 - Quyền theo bản ghi: khách chỉ đặt đơn cho chính mình, nhân viên bếp chỉ thao tác đơn của hub mình. Danh tính lấy từ tài khoản đăng nhập, không lấy từ form.
-- Thêm vai trò Manager (`managers`) và Office Staff (`office_staff`) vào `schema.sql`/`seed.sql`. Database tạo từ trước khi có 2 bảng này phải tạo lại (xoá file `.db`, hoặc `docker compose down -v`).
+- App tự tạo các bảng mới (`user_accounts`, `managers`, `office_staff`) kèm dữ liệu mẫu khi khởi động trên database cũ.
 
 ### 4. Tuỳ chọn cổng (port)
 ```powershell

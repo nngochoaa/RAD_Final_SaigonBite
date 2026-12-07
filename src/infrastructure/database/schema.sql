@@ -87,6 +87,17 @@ CREATE TABLE IF NOT EXISTS office_staff (
     full_name           VARCHAR(255) NOT NULL
 );
 
+-- Sign-in accounts ("Manage user accounts"). person_id is the id in the role's own table
+-- (customers, kitchen_staff, shippers, admins, managers, office_staff); the app checks it exists.
+CREATE TABLE IF NOT EXISTS user_accounts (
+    username            VARCHAR(255) PRIMARY KEY,
+    password_hash       VARCHAR(255) NOT NULL,
+    role                VARCHAR(255) NOT NULL CHECK (role IN ('customer', 'kitchen_staff', 'shipper', 'admin', 'manager', 'office_staff')),
+    person_id           VARCHAR(255) NOT NULL,
+    is_active           INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    UNIQUE (role, person_id)
+);
+
 -- ---------------------------------------------------------------------------
 -- 3. Catalogue (Brand, MenuItem, Association Class HubMenuItem)
 -- ---------------------------------------------------------------------------

@@ -50,9 +50,6 @@ class OrderRepository:
         rows = query_all("SELECT status, COUNT(*) AS total FROM orders GROUP BY status ORDER BY status")
         return {row["status"]: int(row["total"]) for row in rows}
 
-    def find_recent(self, limit: int = 20) -> List[Dict]:
-        return query_all(_ORDER_LIST_SQL + " ORDER BY o.placed_at DESC LIMIT ?", (limit,))
-
     def find_by_hub_and_status(self, hub_id: str, statuses: Sequence[str]) -> List[Dict]:
         marks = ", ".join("?" * len(statuses))
         return query_all(

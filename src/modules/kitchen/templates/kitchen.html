@@ -1,0 +1,38 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import notice, table %}
+{% set title = "Kitchen Prep" %}
+{% set active_path = "/kitchen" %}
+{% block content %}
+<h1>Prepare Orders</h1>
+{{ notice(flash) }}
+{% if data.staff %}
+{% set hub = data.hub %}
+<p><strong>{{ hub.name }}</strong> · workload {{ hub.active_workload }}/{{ hub.capacity_limit }}</p>
+<div class="card"><h3 style="margin-top:0;">Kitchen queue (Accepted / Preparing)</h3>
+  {% call table(["Order", "Status", "Items", "Placed at", "Action"]) %}
+  {% for o in data.orders %}
+  {% set starting = o.status == "Accepted" %}
+  <tr>
+    <td>{{ o.order_id }}</td>
+    <td>{{ o.status }}{% if o.paused %} <span class="badge" style="background:#fee2e2;color:#991b1b;">Paused</span>{% endif %}</td>
+    <td>{% for i in o["items"] %}{{ i.quantity }} x {{ i.item_name_at_order }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+    <td>{{ o.placed_at }}</td>
+    <td>
+      <form class="inline" method="post" action="{{ "/kitchen/start" if starting else "/kitchen/ready" }}">
+        <input type="hidden" name="order_id" value="{{ o.order_id }}">
+        <button class="btn" type="submit"{% if o.paused %} disabled{% endif %}>{{ "Start preparation" if starting else "Mark ready" }}</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+  {% endcall %}
+</div>
+<div class="card"><h3 style="margin-top:0;">Open stock issues (preparation paused until office review)</h3>
+  {% call table(["Order", "Item", "Reported by", "Reason", "Reported at"]) %}
+  {% for i in data.open_stock_issues %}
+  <tr><td>{{ i.order_id }}</td><td>{{ i.item_name_at_order }}</td><td>{{ i.staff_name }}</td><td>{{ i.reason }}</td><td>{{ i.reported_at }}</td></tr>
+  {% endfor %}
+  {% endcall %}
+</div>
+{% endif %}
+{% endblock %}

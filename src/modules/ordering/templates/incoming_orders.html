@@ -1,0 +1,34 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import notice, table %}
+{% set title = "Confirm/Reject" %}
+{% set active_path = "/incoming-orders" %}
+{% block content %}
+<h1>Confirm or Reject Incoming Orders</h1>
+{{ notice(flash) }}
+{% if data.staff %}
+{% set hub = data.hub %}
+<p><strong>{{ hub.name }}</strong> · workload {{ hub.active_workload }}/{{ hub.capacity_limit }}
+  · delivery range {{ hub.max_delivery_distance_km }} km</p>
+{% for o in data.orders %}
+<div class="card">
+  <h3 style="margin:0 0 4px;">{{ o.order_id }} · {{ o.customer_name }}</h3>
+  <div class="muted">Placed {{ o.placed_at }} · {{ o.delivery_address }} ({{ o.distance_km }} km)
+    · {{ o.payment_method }} ({{ o.payment_status }}) · Total {{ o.total_amount|vnd }}</div>
+  {% call table(["Item", "Qty"]) %}
+  {% for i in o["items"] %}<tr><td>{{ i.item_name_at_order }}</td><td>{{ i.quantity }}</td></tr>{% endfor %}
+  {% endcall %}
+  <div style="margin-top:10px;display:flex;gap:16px;flex-wrap:wrap;">
+    <form class="inline" method="post" action="/incoming-orders/accept">
+      <input type="hidden" name="order_id" value="{{ o.order_id }}">
+      <button class="btn" type="submit">Accept</button></form>
+    <form class="inline" method="post" action="/incoming-orders/reject">
+      <input type="hidden" name="order_id" value="{{ o.order_id }}">
+      <input name="reason" required placeholder="Rejection reason" aria-label="Rejection reason for {{ o.order_id }}">
+      <button class="btn danger" type="submit">Reject</button></form>
+  </div>
+</div>
+{% else %}
+<div class="card">No pending orders at this hub.</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

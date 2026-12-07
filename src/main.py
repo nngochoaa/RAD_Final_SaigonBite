@@ -17,6 +17,7 @@ if str(SRC_DIR) not in sys.path:
 
 import uvicorn  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
 from starlette.exceptions import HTTPException  # noqa: E402
 
 from api import api_router  # noqa: E402
@@ -34,6 +35,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="SaigonBite", lifespan=lifespan)
 app.include_router(api_router)
+app.mount("/static", StaticFiles(directory=SRC_DIR / "shared" / "static"), name="static")  # CSS for the templates
 app.middleware("http")(limit_body_size)
 app.add_exception_handler(HTTPException, access_denied_page)
 

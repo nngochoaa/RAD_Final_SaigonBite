@@ -111,10 +111,6 @@ class MenuItemRepository:
 
 
 class HubMenuItemRepository:
-    def count_available(self) -> int:
-        row = query_one("SELECT COUNT(*) AS cnt FROM hub_menu_items WHERE availability = 'Available'")
-        return int(row["cnt"])
-
     def find_orderable_for_hub(self, hub_id: str, conn: Conn = None) -> List[Dict]:
         """FR-01: only available offerings of non-archived items and brands can be ordered."""
         return query_all(

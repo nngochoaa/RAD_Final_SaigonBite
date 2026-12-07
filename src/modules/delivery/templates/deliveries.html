@@ -1,0 +1,15 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import table %}
+{% set title = "Deliver Order" %}
+{% set active_path = "/deliveries" %}
+{% block content %}
+<h1>Deliver an Order</h1>
+<div class="card"><h3>Deliveries</h3>
+  {% call table(["Delivery ID", "Order ID", "Shipper", "Delivery Status", "Order Status", "Attempts", "Failure Reason"]) %}
+  {% for d in data.deliveries %}
+  <tr><td>{{ d.delivery_id }}</td><td>{{ d.order_id }}</td><td>{{ d.shipper_name }}</td><td>{{ d.status }}</td>
+    <td>{{ d.order_status }}</td><td>{{ d.contact_attempts }}</td><td>{{ d.failure_reason or "-" }}</td></tr>
+  {% endfor %}
+  {% endcall %}
+</div>
+{% endblock %}

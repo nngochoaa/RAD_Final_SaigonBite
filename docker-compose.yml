@@ -23,6 +23,7 @@ services:
     build: .
     environment:
       MYSQL_HOST: db
+      SECRET_KEY: ${SECRET_KEY:-}
       MYSQL_USER: ${MYSQL_USER:-saigonbite}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-saigonbite}
       MYSQL_DATABASE: ${MYSQL_DATABASE:-saigonbite}

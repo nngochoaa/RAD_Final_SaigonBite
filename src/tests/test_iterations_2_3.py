@@ -29,6 +29,9 @@ import uvicorn  # noqa: E402
 import modules.ordering.service as ordering_service  # noqa: E402
 import infrastructure.database.connection as db  # noqa: E402
 from modules.auth.dependencies import SESSION_COOKIE  # noqa: E402
+from modules.auth.navigation import MENU  # noqa: E402
+from modules.auth.passwords import hash_password, verify_password  # noqa: E402
+from modules.auth.session import make_token, read_token  # noqa: E402
 from modules.auth.models import CRUD_CHECK, ROLE_LABELS, Role, UseCase, is_allowed  # noqa: E402
 from modules.catalogue.service import CatalogueManagementController  # noqa: E402
 from modules.kitchen.service import OrderPreparationController  # noqa: E402
@@ -39,9 +42,10 @@ from infrastructure.database.connection import ensure_database_initialized  # no
 from shared.common import DomainError  # noqa: E402
 
 NOW = "2026-12-07 12:00:00"
-# Sign-in cookie values of seeded accounts, one per role
-CUSTOMER, KITCHEN, SHIPPER = "customer:cust-local-01", "kitchen_staff:staff-q1-01", "shipper:shipper-01"
-ADMIN, MANAGER, OFFICE = "admin:admin-01", "manager:manager-01", "office_staff:office-01"
+# Usernames of seeded accounts, one per role (seed.sql); every demo account has this password
+PASSWORD = "SaigonBite@2026"
+CUSTOMER, KITCHEN, SHIPPER = "anh.nguyen", "hung.le", "phuoc.nguyen"
+ADMIN, MANAGER, OFFICE = "khai.tran", "linh.hoang", "truc.ngo"
 
 
 class SeededDatabaseTest(unittest.TestCase):
@@ -302,7 +306,7 @@ class DatabaseUpgradeTest(SeededDatabaseTest):
 
 
 class LiveServerTest(SeededDatabaseTest):
-    """Runs the real app with uvicorn; requests can carry the sign-in cookie of a seeded account."""
+    """Runs the real app with uvicorn; requests can carry the signed session cookie of a seeded account."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -320,23 +324,40 @@ class LiveServerTest(SeededDatabaseTest):
             time.sleep(0.05)
         self.base = f"http://127.0.0.1:{port}"
 
-    def call(self, path: str, data=None, as_user: str = ""):
-        """GET (or POST when data is given) and follow redirects. Returns (status, page)."""
+    def call(self, path: str, data=None, as_user: str = "", cookie: str = ""):
+        """GET (or POST when data is given) as a signed-in username, following redirects.
+
+        Returns (status, page); the final URL after redirects is left in self.last_url.
+        """
         request = urllib.request.Request(self.base + path, urllib.parse.urlencode(data).encode() if data is not None else None)
-        if as_user:
-            request.add_header("Cookie", f"{SESSION_COOKIE}={as_user}")
+        cookie = cookie or (make_token(as_user) if as_user else "")
+        if cookie:
+            request.add_header("Cookie", f"{SESSION_COOKIE}={cookie}")
         try:
             with urllib.request.urlopen(request) as response:
+                self.last_url = response.url
                 return response.status, response.read().decode("utf-8")
         except urllib.error.HTTPError as error:
+            self.last_url = error.url
             return error.code, error.read().decode("utf-8")
+
+    def browser(self):
+        """A client that keeps cookies, like a real browser."""
+        return urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def sign_in(self, browser, username: str, password: str = PASSWORD, next_page: str = ""):
+        form = urllib.parse.urlencode({"username": username, "password": password, "next": next_page}).encode()
+        try:
+            return browser.open(self.base + "/login", form)
+        except urllib.error.HTTPError as error:
+            return error
 
 
 class HttpSmokeTest(LiveServerTest):
     def test_pages_render(self):
         for path, user in [("/", ""), ("/health", ""), ("/login", ""), ("/place-order?hub_id=hub-q1", CUSTOMER),
                            ("/incoming-orders", KITCHEN), ("/kitchen", KITCHEN), ("/catalogue", ADMIN),
-                           ("/deliveries", SHIPPER), ("/reports", MANAGER), ("/login", MANAGER)]:
+                           ("/deliveries", SHIPPER), ("/reports", MANAGER), ("/account", OFFICE)]:
             with self.subTest(path=path, user=user):
                 self.assertEqual(self.call(path, as_user=user)[0], 200)
 
@@ -352,6 +373,14 @@ class HttpSmokeTest(LiveServerTest):
         self.assertIn('name="quoted_total" value="182000"', page)
         fields.update(action="confirm", quoted_total="182000")
         self.assertIn("placed and sent to the hub", self.call("/place-order", fields, CUSTOMER)[1])
+
+    def test_landing_page_for_visitors_and_start_page_for_users(self):
+        page = self.call("/")[1]
+        self.assertIn("Sign in to order", page)
+        self.call("/", as_user=KITCHEN)
+        self.assertTrue(self.last_url.endswith("/incoming-orders"))
+        self.call("/", as_user=OFFICE)  # no pages for this role yet
+        self.assertTrue(self.last_url.endswith("/account"))
 
 
 class PermissionMatrixTest(unittest.TestCase):
@@ -378,6 +407,22 @@ class PermissionMatrixTest(unittest.TestCase):
         self.assertEqual(len(CRUD_CHECK), 22)  # 21 sheet rows, "Order & Payment" split in two
 
 
+class PasswordAndSessionTest(unittest.TestCase):
+    def test_password_hash(self):
+        stored = hash_password("secret-1")
+        self.assertNotIn("secret-1", stored)
+        self.assertTrue(verify_password("secret-1", stored))
+        self.assertFalse(verify_password("secret-2", stored))
+        self.assertFalse(verify_password("secret-1", "not-a-hash"))
+
+    def test_session_token_is_signed_and_expires(self):
+        self.assertEqual(read_token(make_token("khai.tran")), "khai.tran")
+        forged = make_token("khai.tran").replace("khai.tran", "linh.hoang")
+        self.assertIsNone(read_token(forged))
+        self.assertIsNone(read_token(make_token("khai.tran", now=time.time() - 13 * 3600)))  # older than 12 hours
+        self.assertIsNone(read_token("khai.tran"))
+
+
 class AccessControlTest(LiveServerTest):
     """NFR-02: every operation the matrix does not allow is refused."""
 
@@ -390,18 +435,32 @@ class AccessControlTest(LiveServerTest):
         "/reports": MANAGER,
     }
 
-    def test_signed_out_users_must_sign_in(self):
-        for path in self.PAGES:
+    def test_signed_out_users_are_sent_to_sign_in(self):
+        for path in [*self.PAGES, "/account"]:
             with self.subTest(path=path):
                 status, page = self.call(path)
-                self.assertEqual(status, 401)
-                self.assertIn('href="/login"', page)
+                self.assertEqual(status, 200)
+                self.assertIn("/login?next=" + urllib.parse.quote(path, safe=""), self.last_url)
+                self.assertIn('type="password"', page)
+
+    def test_signed_out_actions_are_refused(self):
+        self.assertEqual(self.call("/incoming-orders/accept", {"order_id": "ord-001"})[0], 401)
+        self.assertEqual(self.query("SELECT status FROM orders WHERE order_id = 'ord-001'")[0]["status"], "Pending")
 
     def test_each_page_only_for_its_role(self):
         for path, owner in self.PAGES.items():
             for user in [CUSTOMER, KITCHEN, SHIPPER, ADMIN, MANAGER, OFFICE]:
                 with self.subTest(path=path, user=user):
                     self.assertEqual(self.call(path, as_user=user)[0], 200 if user == owner else 403)
+
+    def test_menu_shows_exactly_the_allowed_pages(self):
+        for user in [CUSTOMER, KITCHEN, SHIPPER, ADMIN, MANAGER, OFFICE]:
+            page = self.call("/account", as_user=user)[1]
+            nav = page[page.index("<nav>"):page.index("</nav>")]
+            for path, _, _ in MENU:
+                with self.subTest(user=user, path=path):
+                    allowed = self.call(path, as_user=user)[0] == 200
+                    self.assertEqual(f'href="{path}"' in nav, allowed)
 
     def test_refused_actions_change_nothing(self):
         actions = [
@@ -421,9 +480,21 @@ class AccessControlTest(LiveServerTest):
     def snapshot(self):
         return [self.query(f"SELECT * FROM {table}") for table in ("orders", "brands", "menu_items", "hub_menu_items")]
 
-    def test_unknown_account_is_not_signed_in(self):
-        self.assertEqual(self.call("/catalogue", as_user="admin:nobody")[0], 401)
-        self.assertEqual(self.call("/catalogue", as_user="manager:admin-01")[0], 401)  # id from another role
+    def test_forged_or_stale_cookies_are_not_signed_in(self):
+        for cookie in ["admin:admin-01", make_token(ADMIN)[:-1] + "0", make_token("nobody"),
+                       make_token(ADMIN, now=time.time() - 13 * 3600)]:
+            with self.subTest(cookie=cookie):
+                self.call("/catalogue", cookie=cookie)
+                self.assertIn("/login?next=", self.last_url)
+
+    def test_locked_account_is_signed_out_and_cannot_sign_in(self):
+        conn = db.get_connection()
+        conn.execute("UPDATE user_accounts SET is_active = 0 WHERE username = ?", (ADMIN,))
+        conn.commit()
+        conn.close()
+        self.call("/catalogue", as_user=ADMIN)
+        self.assertIn("/login?next=", self.last_url)
+        self.assertEqual(self.sign_in(self.browser(), ADMIN).code, 401)
 
     def test_customer_orders_only_for_themself(self):
         fields = self.order_form(customer_id="cust-local-02", action="preview")
@@ -434,17 +505,34 @@ class AccessControlTest(LiveServerTest):
         self.assertEqual(newest["customer_id"], "cust-local-01")
 
     def test_kitchen_staff_act_only_at_their_hub(self):
-        self.call("/incoming-orders/accept", {"order_id": "ord-001"}, "kitchen_staff:staff-q3-01")  # ord-001 is at hub-q1
+        self.call("/incoming-orders/accept", {"order_id": "ord-001"}, "mai.pham")  # hub-q3 staff; ord-001 is at hub-q1
         self.assertEqual(self.query("SELECT status FROM orders WHERE order_id = 'ord-001'")[0]["status"], "Pending")
 
-    def test_sign_in_and_out(self):
-        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        signed_in = browser.open(self.base + "/login", urllib.parse.urlencode({"role": "admin", "user_id": "admin-01"}).encode())
-        self.assertTrue(signed_in.url.endswith("/catalogue"))
+
+class SignInTest(LiveServerTest):
+    def test_sign_in_lands_on_start_page_then_sign_out(self):
+        browser = self.browser()
+        self.assertTrue(self.sign_in(browser, ADMIN).url.endswith("/catalogue"))
+        self.assertIn("Khai", browser.open(self.base + "/catalogue").read().decode())
         self.assertIn("Signed out.", browser.open(self.base + "/logout", b"").read().decode())
-        with self.assertRaises(urllib.error.HTTPError) as refused:
-            browser.open(self.base + "/catalogue")
-        self.assertEqual(refused.exception.code, 401)
+        self.assertIn("/login?next=", browser.open(self.base + "/catalogue").url)
+
+    def test_wrong_password_or_unknown_user(self):
+        for username, password in [(ADMIN, "wrong"), ("nobody", PASSWORD)]:
+            with self.subTest(username=username):
+                refused = self.sign_in(self.browser(), username, password)
+                self.assertEqual(refused.code, 401)
+                self.assertIn("Wrong username or password.", refused.read().decode())
+
+    def test_returns_to_the_page_asked_for(self):
+        browser = self.browser()
+        self.assertIn("next=%2Fkitchen", browser.open(self.base + "/kitchen").url)
+        self.assertTrue(self.sign_in(browser, KITCHEN, next_page="/kitchen").url.endswith("/kitchen"))
+
+    def test_never_redirects_to_another_site(self):
+        for next_page in ["https://evil.example/", "//evil.example/", "/\\evil.example"]:
+            with self.subTest(next_page=next_page):
+                self.assertTrue(self.sign_in(self.browser(), KITCHEN, next_page=next_page).url.startswith(self.base + "/"))
 
 
 if __name__ == "__main__":

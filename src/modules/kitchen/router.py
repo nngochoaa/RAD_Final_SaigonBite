@@ -21,7 +21,7 @@ CanUpdate = Annotated[SignedInUser, Depends(require(UseCase.PREPARE_ORDER, "Orde
 
 @router.get("/kitchen", response_class=HTMLResponse)
 def kitchen_page(user: CanView, flash: Annotated[Dict[str, str], Depends(notice)]) -> str:
-    return OrderPreparationView().render(OrderPreparationController().get_queue(user.user_id), flash)
+    return OrderPreparationView().render(user, OrderPreparationController().get_queue(user.user_id), flash)
 
 
 @router.post("/kitchen/start")

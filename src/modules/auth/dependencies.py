@@ -11,14 +11,22 @@ from fastapi import Cookie, Depends, HTTPException
 
 from modules.auth.models import OPERATION_LABELS, SignedInUser
 from modules.auth.service import AuthController
+from modules.auth.session import read_token
 
 SESSION_COOKIE = "saigonbite_user"
 
 
 def current_user(token: Annotated[str, Cookie(alias=SESSION_COOKIE)] = "") -> Optional[SignedInUser]:
-    # shortcut: the cookie only names the account (demo sign-in, no password, not signed); add passwords and a
-    # signed session once "Manage user accounts" is built. Permissions below are still checked on every request.
-    return AuthController().resolve(token) if token else None
+    """The signed-in user from the session cookie; None if absent, forged, expired, or the account is locked."""
+    username = read_token(token) if token else None
+    return AuthController().find_user(username) if username else None
+
+
+def signed_in(user: Annotated[Optional[SignedInUser], Depends(current_user)]) -> SignedInUser:
+    """Any signed-in user, whatever the role (e.g. the account page)."""
+    if user is None:
+        raise HTTPException(status_code=401, detail="Please sign in first.")
+    return user
 
 
 def authorize(user: Optional[SignedInUser], use_case: str, entity: str, operation: str) -> SignedInUser:

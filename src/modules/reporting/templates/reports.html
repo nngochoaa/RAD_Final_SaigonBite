@@ -1,0 +1,24 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import table %}
+{% set title = "Management Reports" %}
+{% set active_path = "/reports" %}
+{% block content %}
+<h1>Produce Management Reports</h1>
+<div class="card"><h3>Orders by Status</h3>
+  {% call table(["Order Status", "Count"]) %}
+  {% for status, count in data.orders_by_status.items() %}<tr><td>{{ status }}</td><td>{{ count }}</td></tr>{% endfor %}
+  {% endcall %}
+</div>
+<div class="card"><h3>Hub Workload Snapshot</h3>
+  {% call table(["Hub", "Active Workload", "Capacity Limit", "Status"]) %}
+  {% for h in data.hubs %}
+  <tr><td>{{ h.name }}</td><td>{{ h.active_workload }}</td><td>{{ h.capacity_limit }}</td>
+    <td>{{ "Accepting" if h.active_workload < h.capacity_limit else "Full" }}</td></tr>
+  {% endfor %}
+  {% endcall %}
+</div>
+<div class="card">
+  <h3>Refund Summary</h3>
+  <p>Recorded Item Refunds: <strong>{{ data.refunds.item_refund_count }}</strong> · Total Refunded: <strong>{{ data.refunds.total_item_refunds|vnd }}</strong></p>
+</div>
+{% endblock %}

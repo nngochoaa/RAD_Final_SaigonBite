@@ -102,8 +102,9 @@ def is_allowed(role: str, use_case: str, entity: str, operation: str) -> bool:
 @dataclass(frozen=True)
 class SignedInUser:
     role: str
-    user_id: str
+    user_id: str  # id in the role's own table, e.g. customers.customer_id or kitchen_staff.staff_id
     full_name: str
+    username: str = ""
 
     @property
     def role_label(self) -> str:

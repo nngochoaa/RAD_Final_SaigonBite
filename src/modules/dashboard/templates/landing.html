@@ -1,0 +1,28 @@
+{% extends "shared/base.html" %}
+{% set title = "Food from Saigon's favourite kitchens" %}
+{% set active_path = "/" %}
+{% block content %}
+<section class="hero">
+  <h1>Saigon's favourite kitchens, one order away</h1>
+  <p>Order dishes from several local brands in one basket. Each hub cooks them together and delivers to your door.</p>
+  <a class="btn" href="/login">Sign in to order</a>
+</section>
+
+<h2>Brands</h2>
+<div class="grid">
+{% for brand in data.brands %}
+  <div class="card"><h3 style="margin:0;">{{ brand.name }}</h3></div>
+{% endfor %}
+</div>
+
+<h2>Our hubs</h2>
+<div class="grid">
+{% for hub in data.hubs %}
+  <div class="card">
+    <h3 style="margin:0 0 4px;">{{ hub.name }}</h3>
+    <div class="muted">{{ hub.address }}</div>
+    <div class="muted">Delivers up to {{ hub.max_delivery_distance_km }} km</div>
+  </div>
+{% endfor %}
+</div>
+{% endblock %}
