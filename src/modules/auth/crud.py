@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Dict, Optional
 
-from infrastructure.database.connection import query_one
+from infrastructure.database.connection import insert_row, query_one
 from modules.auth.models import Role
 
 # role -> (table, id column) of the person behind an account. Code constants only, so safe in SQL text.
@@ -19,8 +19,17 @@ PERSON_TABLES = {
 
 
 class AccountRepository:
-    def find_by_username(self, username: str) -> Optional[Dict]:
-        return query_one("SELECT * FROM user_accounts WHERE username = ?", (username,))
+    def find_by_username(self, username: str, conn=None) -> Optional[Dict]:
+        return query_one("SELECT * FROM user_accounts WHERE username = ?", (username,), conn)
+
+    def phone_in_use(self, phone: str, conn=None) -> bool:
+        return query_one("SELECT customer_id FROM local_customers WHERE phone_number = ?", (phone,), conn) is not None
+
+    def create_customer(self, conn, customer: Dict, local_customer: Dict, address: Dict, account: Dict) -> None:
+        """Sign-up: the customer, their local details, first delivery address and sign-in account (one transaction)."""
+        for table, row in (("customers", customer), ("local_customers", local_customer),
+                           ("delivery_addresses", address), ("user_accounts", account)):
+            insert_row(conn, table, row)
 
     def find_person(self, role: str, person_id: str) -> Optional[Dict]:
         if role not in PERSON_TABLES:

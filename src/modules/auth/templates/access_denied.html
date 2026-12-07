@@ -2,11 +2,13 @@
 {% set title = "Please sign in" if status_code == 401 else "Not allowed" %}
 {% set active_path = "" %}
 {% block content %}
-<h1>{{ title }}</h1>
-<div class="notice error">{{ message }}</div>
-{% if user %}
-<p><a class="btn" href="/">Back to my pages</a></p>
-{% else %}
-<p><a class="btn" href="/login">Sign in</a></p>
-{% endif %}
+<div class="card auth-card">
+  <h1>{{ title }}</h1>
+  <div class="notice error" role="alert">{{ message }}</div>
+  {% if user %}
+  <a class="btn large" href="/">Back to my pages</a>
+  {% else %}
+  <a class="btn large" href="/login">Sign in</a>
+  {% endif %}
+</div>
 {% endblock %}

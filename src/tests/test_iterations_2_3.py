@@ -355,7 +355,7 @@ class LiveServerTest(SeededDatabaseTest):
 
 class HttpSmokeTest(LiveServerTest):
     def test_pages_render(self):
-        for path, user in [("/", ""), ("/health", ""), ("/login", ""), ("/place-order?hub_id=hub-q1", CUSTOMER),
+        for path, user in [("/", ""), ("/health", ""), ("/login", ""), ("/signup", ""), ("/place-order?hub_id=hub-q1", CUSTOMER),
                            ("/incoming-orders", KITCHEN), ("/kitchen", KITCHEN), ("/catalogue", ADMIN),
                            ("/deliveries", SHIPPER), ("/reports", MANAGER), ("/account", OFFICE)]:
             with self.subTest(path=path, user=user):
@@ -376,7 +376,9 @@ class HttpSmokeTest(LiveServerTest):
 
     def test_landing_page_for_visitors_and_start_page_for_users(self):
         page = self.call("/")[1]
-        self.assertIn("Sign in to order", page)
+        for text in ("Sign in to order", 'href="/signup"', "Pho Ga Ta", "SaigonBite Binh Thanh Quiet Hub"):
+            self.assertIn(text, page)
+        self.assertNotIn("Che Thai Sau Rieng", page)  # archived dishes are not on the menu preview
         self.call("/", as_user=KITCHEN)
         self.assertTrue(self.last_url.endswith("/incoming-orders"))
         self.call("/", as_user=OFFICE)  # no pages for this role yet
@@ -456,7 +458,7 @@ class AccessControlTest(LiveServerTest):
     def test_menu_shows_exactly_the_allowed_pages(self):
         for user in [CUSTOMER, KITCHEN, SHIPPER, ADMIN, MANAGER, OFFICE]:
             page = self.call("/account", as_user=user)[1]
-            nav = page[page.index("<nav>"):page.index("</nav>")]
+            nav = page[page.index("<nav"):page.index("</nav>")]
             for path, _, _ in MENU:
                 with self.subTest(user=user, path=path):
                     allowed = self.call(path, as_user=user)[0] == 200
@@ -533,6 +535,48 @@ class SignInTest(LiveServerTest):
         for next_page in ["https://evil.example/", "//evil.example/", "/\\evil.example"]:
             with self.subTest(next_page=next_page):
                 self.assertTrue(self.sign_in(self.browser(), KITCHEN, next_page=next_page).url.startswith(self.base + "/"))
+
+
+class SignUpTest(LiveServerTest):
+    FORM = {"full_name": "Pham Thu Ha", "phone": "0912 345 678", "hub_id": "hub-q3", "district": "District 3",
+            "address": "12 Tran Quoc Thao, Ward 7, District 3, HCMC", "username": "Thu.Ha",
+            "password": "an-8+char-pass", "confirm_password": "an-8+char-pass"}
+
+    def sign_up(self, browser, **changes):
+        try:
+            return browser.open(self.base + "/signup", urllib.parse.urlencode({**self.FORM, **changes}).encode())
+        except urllib.error.HTTPError as error:
+            return error
+
+    def test_new_customer_can_order_and_sign_in_again(self):
+        browser = self.browser()
+        response = self.sign_up(browser)
+        self.assertTrue(response.url.endswith("/place-order?hub_id=hub-q3"))
+        page = response.read().decode()
+        self.assertIn("Pham Thu Ha", page)
+        self.assertIn("12 Tran Quoc Thao", page)  # the address is offered for delivery
+        browser.open(self.base + "/logout", b"")
+        self.assertTrue(self.sign_in(self.browser(), "thu.ha", "an-8+char-pass").url.endswith("/place-order"))
+
+    def test_rejects_bad_input_without_creating_anything(self):
+        cases = [
+            ({"username": "anh.nguyen"}, "That username is taken."),
+            ({"phone": "0901234567"}, "This phone number already has an account."),
+            ({"phone": "12345"}, "10-digit phone number"),
+            ({"username": "a b"}, "Username: 3-30 characters"),
+            ({"password": "short", "confirm_password": "short"}, "at least 8 characters"),
+            ({"confirm_password": "something-else"}, "do not match"),
+            ({"hub_id": "hub-nowhere"}, "Choose the hub area"),
+            ({"address": "  "}, "delivery address"),
+        ]
+        for changes, message in cases:
+            with self.subTest(changes=changes):
+                refused = self.sign_up(self.browser(), **changes)
+                self.assertEqual(refused.code, 400)
+                page = refused.read().decode()
+                self.assertIn(message, page)
+                self.assertNotIn("an-8+char-pass", page)  # passwords are never echoed back
+        self.assertEqual(self.sign_in(self.browser(), "thu.ha", "an-8+char-pass").code, 401)
 
 
 if __name__ == "__main__":

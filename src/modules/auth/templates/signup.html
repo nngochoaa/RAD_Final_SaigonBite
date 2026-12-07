@@ -1,0 +1,71 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import notice %}
+{% set title = "Create an account" %}
+{% set active_path = "/signup" %}
+{% block content %}
+<div class="auth-split">
+  <div class="auth-photo" aria-hidden="true"></div>
+  <div class="auth-panel wide">
+    <h1>Create your account</h1>
+    <p class="muted">Order from Saigon's favourite kitchens in a few taps.</p>
+    {{ notice(flash) }}
+    <form method="post" action="/signup">
+      <fieldset>
+        <legend>About you</legend>
+        <div class="field">
+          <label for="full_name">Full name</label>
+          <input id="full_name" name="full_name" value="{{ form.get("full_name", "") }}" autocomplete="name" required autofocus>
+        </div>
+        <div class="field">
+          <label for="phone">Phone number</label>
+          <input id="phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" value="{{ form.get("phone", "") }}"
+                 placeholder="0901234567" aria-describedby="phone-help" required>
+          <small id="phone-help" class="muted">10 digits. The shipper calls this number.</small>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Where we deliver</legend>
+        <div class="field">
+          <label for="hub_id">Your area</label>
+          <select id="hub_id" name="hub_id" required>
+            <option value="">Choose the hub nearest you</option>
+            {% for h in hubs %}
+            <option value="{{ h.hub_id }}"{% if h.hub_id == form.get("hub_id") %} selected{% endif %}>{{ h.name }} · {{ h.address }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="district">District</label>
+          <input id="district" name="district" value="{{ form.get("district", "") }}" placeholder="District 1" autocomplete="address-level2" required>
+        </div>
+        <div class="field">
+          <label for="address">Delivery address</label>
+          <input id="address" name="address" value="{{ form.get("address", "") }}" placeholder="House number, street, ward"
+                 autocomplete="street-address" required>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Sign-in details</legend>
+        <div class="field">
+          <label for="username">Username</label>
+          <input id="username" name="username" value="{{ form.get("username", "") }}" autocomplete="username"
+                 autocapitalize="none" pattern="[A-Za-z0-9._]{3,30}" aria-describedby="username-help" required>
+          <small id="username-help" class="muted">3–30 letters, numbers, dots or underscores.</small>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="new-password" minlength="8"
+                 aria-describedby="password-help" required>
+          <small id="password-help" class="muted">At least 8 characters.</small>
+        </div>
+        <div class="field">
+          <label for="confirm_password">Confirm password</label>
+          <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" required>
+        </div>
+      </fieldset>
+      <button class="btn large" type="submit">Create account</button>
+    </form>
+    <p class="auth-switch">Already have an account? <a href="/login">Sign in</a></p>
+  </div>
+</div>
+{% endblock %}
