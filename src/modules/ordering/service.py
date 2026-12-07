@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 from modules.catalogue.crud import HubMenuItemRepository, HubRepository
@@ -13,10 +14,11 @@ from modules.catalogue.models import Hub
 from modules.ordering.models import Customer, Order, SURCHARGE_VND, Voucher, allocate_discount, calculate_total
 from shared.common import DomainError, new_id, vn_now
 from modules.ordering.schemas import parse_quantity
-from shared.enums import CustomerType, OrderStatus, PaymentMethod, PaymentStatus
+from shared.enums import CustomerType, ItemAvailability, OrderStatus, PaymentMethod, PaymentStatus
 
 Conn = Optional[sqlite3.Connection]
 MAX_ADDRESS = 300
+DB_TIME = "%Y-%m-%d %H:%M:%S"  # how the database stores times (vn_now)
 
 
 def _to_customer(row: Dict) -> Customer:
@@ -237,18 +239,33 @@ def load_order_for_staff(conn: sqlite3.Connection, staff_id: str, order_id: str)
     return Order(**row)
 
 
+def minutes_since(timestamp: Optional[str], now: str) -> int:
+    if not timestamp:
+        return 0
+    elapsed = datetime.strptime(now, DB_TIME) - datetime.strptime(timestamp, DB_TIME)
+    return max(0, int(elapsed.total_seconds() // 60))
+
+
 def staff_queue(staff_id: str, statuses: List[str]) -> Dict:
-    """Shared queue loader for UC2/UC3: the staff member's hub plus its orders (with items) in the given states."""
+    """Shared loader for the kitchen pages (UC2, UC3, item availability): the staff member's hub, its order
+    counts for the tabs, and its orders (with items and minutes waited) in the given states."""
     staff_repo, orders = KitchenStaffRepository(), OrderRepository()
     staff = staff_repo.find_by_id(staff_id) if staff_id else None
-    data: Dict = {"staff": staff, "hub": None, "orders": []}
+    data: Dict = {"staff": staff, "hub": None, "orders": [], "counts": {}}
     if staff is None:
         return data
     data["hub"] = HubRepository().find_by_id(staff["hub_id"])
-    data["orders"] = orders.find_by_hub_and_status(staff["hub_id"], statuses)
+    counts = orders.count_for_hub(staff["hub_id"])
+    data["counts"] = {"incoming": counts.get(OrderStatus.PENDING.value, 0),
+                      "active": counts.get(OrderStatus.ACCEPTED.value, 0) + counts.get(OrderStatus.PREPARING.value, 0)}
+    data["orders"] = orders.find_by_hub_and_status(staff["hub_id"], statuses) if statuses else []
     items = orders.find_items([o["order_id"] for o in data["orders"]])
+    now = vn_now()
     for order in data["orders"]:
         order["items"] = items.get(order["order_id"], [])
+        order["waiting_min"] = minutes_since(order["placed_at"], now)
+        order["accepted_min"] = minutes_since(order["accepted_at"], now)
+        order["cooking_min"] = minutes_since(order["preparation_started_at"], now)
     return data
 
 
@@ -262,8 +279,23 @@ class IncomingOrderController:
         self.orders = OrderRepository()
         self.payments = PaymentRepository()
 
-    def get_queue(self, staff_id: str) -> Dict:
-        return staff_queue(staff_id, [OrderStatus.PENDING.value])
+    def get_queue(self, staff_id: str, selected_id: str = "") -> Dict:
+        """Pending orders, oldest first, with the checks kitchen staff make before deciding (FR-11).
+
+        The checks are shown, not enforced yet: blocking acceptance on them is planned for Iteration 4.
+        """
+        data = staff_queue(staff_id, [OrderStatus.PENDING.value])
+        hub = data["hub"]
+        for order in data["orders"]:
+            unavailable = [i["item_name_at_order"] for i in order["items"] if i["availability"] != ItemAvailability.AVAILABLE]
+            order["checks"] = {
+                "unavailable_items": unavailable,
+                "delivery_ok": order["distance_km"] <= hub["max_delivery_distance_km"],
+                "slots_left": max(0, hub["capacity_limit"] - hub["active_workload"]),
+            }
+        data["selected"] = next((o for o in data["orders"] if o["order_id"] == selected_id), None) or (
+            data["orders"][0] if data["orders"] else None)
+        return data
 
     def accept(self, staff_id: str, order_id: str) -> str:
         with UnitOfWork() as uow:

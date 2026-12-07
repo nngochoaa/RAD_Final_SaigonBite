@@ -38,7 +38,7 @@ class UseCase:
     DELIVER_ORDER = "Deliver an Order"
     MANAGE_CATALOGUE = "Manage Brands and Menu Items"
     REPORTS = "Produce Management Reports"
-    # Supporting use cases (not built yet; kept so the matrix matches the sheet)
+    # Supporting use cases (kept so the matrix matches the sheet; only MANAGE_AVAILABILITY has pages so far)
     MANAGE_CUSTOMER = "Register customer and manage addresses"
     TRACK_ORDER = "Track an order"
     CANCEL_EDIT_ORDER = "Cancel or edit an order"

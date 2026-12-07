@@ -25,5 +25,15 @@ env = Environment(
 env.filters["vnd"] = lambda amount: f"{amount:,.0f} VND"
 
 
+def duration(minutes: int) -> str:
+    """45 -> "45m", 80 -> "1h 20m", 3182 -> "2d 5h"."""
+    days, rest = divmod(minutes, 1440)
+    hours, mins = divmod(rest, 60)
+    return f"{days}d {hours}h" if days else f"{hours}h {mins}m" if hours else f"{mins}m"
+
+
+env.filters["duration"] = duration
+
+
 def render(template: str, **context) -> str:
     return env.get_template(template).render(**context)
