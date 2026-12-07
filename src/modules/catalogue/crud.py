@@ -130,6 +130,40 @@ class HubMenuItemRepository:
     def find_all(self) -> List[Dict]:
         return query_all("SELECT hub_id, menu_item_id, availability FROM hub_menu_items")
 
+    def find_for_hub(self, hub_id: str) -> List[Dict]:
+        """Every dish a hub offers, sold out or not, for the kitchen's availability board."""
+        return query_all(
+            """
+            SELECT hmi.hub_menu_item_id, hmi.availability, hmi.updated_at, m.name, m.base_price,
+                   b.brand_id, b.name AS brand_name, (m.is_archived = 1 OR b.is_archived = 1) AS is_archived
+            FROM hub_menu_items hmi
+            JOIN menu_items m ON m.menu_item_id = hmi.menu_item_id
+            JOIN brands b ON b.brand_id = m.brand_id
+            WHERE hmi.hub_id = ?
+            ORDER BY b.name, m.name
+            """,
+            (hub_id,),
+        )
+
+    def find_by_id(self, hub_menu_item_id: str, conn: Conn = None) -> Optional[Dict]:
+        return query_one(
+            """
+            SELECT hmi.*, m.name, (m.is_archived = 1 OR b.is_archived = 1) AS is_archived
+            FROM hub_menu_items hmi
+            JOIN menu_items m ON m.menu_item_id = hmi.menu_item_id
+            JOIN brands b ON b.brand_id = m.brand_id
+            WHERE hmi.hub_menu_item_id = ?
+            """,
+            (hub_menu_item_id,),
+            conn,
+        )
+
+    def set_availability(self, conn: sqlite3.Connection, hub_menu_item_id: str, availability: str, now: str) -> None:
+        conn.execute(
+            "UPDATE hub_menu_items SET availability = ?, updated_at = ? WHERE hub_menu_item_id = ?",
+            (availability, now, hub_menu_item_id),
+        )
+
     def assign(self, conn: sqlite3.Connection, hub_menu_item_id: str, hub_id: str, menu_item_id: str, now: str) -> None:
         # Update-then-insert instead of an upsert, whose syntax differs between SQLite and MySQL.
         updated = conn.execute(

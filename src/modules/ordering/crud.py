@@ -34,7 +34,7 @@ class CustomerRepository:
 
 
 _ORDER_LIST_SQL = """
-    SELECT o.*, c.full_name AS customer_name, c.customer_type, h.name AS hub_name,
+    SELECT o.*, c.full_name AS customer_name, c.customer_type, c.preferred_language, h.name AS hub_name,
            p.method AS payment_method, p.status AS payment_status
     FROM orders o
     JOIN customers c ON c.customer_id = o.customer_id
@@ -53,6 +53,10 @@ class OrderRepository:
         rows = query_all("SELECT status, COUNT(*) AS total FROM orders GROUP BY status ORDER BY status")
         return {row["status"]: int(row["total"]) for row in rows}
 
+    def count_for_hub(self, hub_id: str) -> Dict[str, int]:
+        rows = query_all("SELECT status, COUNT(*) AS total FROM orders WHERE hub_id = ? GROUP BY status", (hub_id,))
+        return {row["status"]: int(row["total"]) for row in rows}
+
     def find_by_hub_and_status(self, hub_id: str, statuses: Sequence[str]) -> List[Dict]:
         marks = ", ".join("?" * len(statuses))
         return query_all(
@@ -65,7 +69,14 @@ class OrderRepository:
         if not order_ids:
             return {}
         marks = ", ".join("?" * len(order_ids))
-        rows = query_all(f"SELECT * FROM order_items WHERE order_id IN ({marks}) ORDER BY order_item_id", tuple(order_ids))
+        rows = query_all(
+            f"""
+            SELECT oi.*, hmi.availability FROM order_items oi
+            LEFT JOIN hub_menu_items hmi ON hmi.hub_menu_item_id = oi.hub_menu_item_id
+            WHERE oi.order_id IN ({marks}) ORDER BY oi.order_item_id
+            """,
+            tuple(order_ids),
+        )
         grouped: Dict[str, List[Dict]] = {}
         for row in rows:
             grouped.setdefault(row["order_id"], []).append(row)

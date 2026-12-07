@@ -1,0 +1,26 @@
+{# Hub load + tabs shared by the kitchen pages (incoming orders, active preparation, menu availability). #}
+{% macro board_head(data, tab) %}
+{% set hub = data.hub %}
+{% set load, cap = hub.active_workload, hub.capacity_limit %}
+{% set slots = [cap - load, 0]|max %}
+<section class="hub-load" aria-label="Hub load">
+  <div class="hub-load-figure">
+    <p class="eyebrow">Real-time hub load</p>
+    <p class="hub-load-value">Active workload: <strong>{{ load }} / {{ cap }}</strong> orders</p>
+    <p class="muted hub-load-note">{{ hub.name }} · Accepted + Preparing + Paused</p>
+  </div>
+  <div class="hub-load-meter">
+    <div class="hub-load-labels"><span>Hub capacity</span><strong>{{ slots }} slot{{ "" if slots == 1 else "s" }} remaining</strong></div>
+    <div class="meter-track" aria-hidden="true"><div class="meter-fill{% if slots == 0 %} full{% endif %}" style="width: {{ [100 * load / cap, 100]|min }}%"></div></div>
+  </div>
+  {% if slots %}<span class="status-pill ok">Accepting orders</span>{% else %}<span class="status-pill full">At capacity</span>{% endif %}
+</section>
+<nav class="board-tabs" aria-label="Kitchen workspace">
+  {% for key, path, label, count in [("incoming", "/incoming-orders", "Incoming orders", data.counts.incoming),
+                                      ("active", "/kitchen", "Active preparation", data.counts.active),
+                                      ("menu", "/kitchen/menu", "Menu availability", none)] %}
+  <a href="{{ path }}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}
+    {%- if count is not none %} <span class="tab-count">{{ count }}</span>{% endif %}</a>
+  {% endfor %}
+</nav>
+{% endmacro %}

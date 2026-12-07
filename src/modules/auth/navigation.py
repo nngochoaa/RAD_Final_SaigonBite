@@ -11,6 +11,7 @@ MENU = [
     ("/place-order", "Order food", (UseCase.PLACE_ORDER, "Order", "C")),
     ("/incoming-orders", "Incoming orders", (UseCase.CONFIRM_REJECT, "Order", "R")),
     ("/kitchen", "Kitchen", (UseCase.PREPARE_ORDER, "Order", "R")),
+    ("/kitchen/menu", "Menu availability", (UseCase.MANAGE_AVAILABILITY, "MenuItem", "R")),
     ("/deliveries", "Deliveries", (UseCase.DELIVER_ORDER, "Delivery", "R")),
     ("/catalogue", "Catalogue", (UseCase.MANAGE_CATALOGUE, "Brand", "R")),
     ("/reports", "Reports", (UseCase.REPORTS, "Order", "R")),
