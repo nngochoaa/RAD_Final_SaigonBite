@@ -32,10 +32,9 @@ RAD_Final_SaigonBite/
 ├── docker-compose.yml        # 2 container: app + MySQL
 ├── .env.example              # Mẫu cấu hình MySQL (copy thành .env)
 ├── requirements.txt
-├── tests/
-│   └── test_iterations_2_3.py              # Kịch bản test Iteration 2 & 3
 └── src/
     ├── main.py               # App entrypoint: FastAPI app + lifespan (tạo DB khi khởi động)
+    ├── tests/test_iterations_2_3.py  # Kịch bản test Iteration 2 & 3 + phân quyền
     ├── api.py                # Gắn router của mọi module vào 1 bảng URL, báo lỗi nếu URL trùng
     ├── modules/              # Mỗi module = một nhóm use case, đủ các tầng bên dưới
     │   ├── ordering/         #   Place Order, Confirm/Reject Order
@@ -43,7 +42,8 @@ RAD_Final_SaigonBite/
     │   ├── delivery/         #   Deliver Order
     │   ├── catalogue/        #   Manage Brands & Menu Items
     │   ├── reporting/        #   Management Reports
-    │   └── dashboard/        #   Trang chủ, /health
+    │   ├── dashboard/        #   Trang chủ, /health
+    │   └── auth/             #   Đăng nhập + bảng quyền theo sheet CRUD Check (NFR-02)
     ├── infrastructure/       # Kỹ thuật dùng chung, không chứa quy tắc nghiệp vụ
     │   ├── config/settings.py      # HOST, PORT, kết nối MySQL (MYSQL_*), đường dẫn SQLite
     │   ├── database/               # RDBMS dùng chung cho mọi module
@@ -51,7 +51,9 @@ RAD_Final_SaigonBite/
     │   │   ├── schema.sql          #   DDL tạo toàn bộ bảng & ràng buộc
     │   │   ├── seed.sql            #   Dữ liệu mẫu cho cả 6 UC
     │   │   └── saigonbite.db       #   (SQLite, tự sinh khi chạy local, không commit)
-    │   └── web/response.py         # Redirect kèm thông báo (Post/Redirect/Get), đọc form
+    │   └── web/
+    │       ├── response.py         #   Redirect kèm thông báo (Post/Redirect/Get), đọc form
+    │       └── middleware.py       #   Middleware chạy quanh mọi request (giới hạn kích thước form)
     └── shared/               # Dùng chung giữa các module
         ├── common.py         #   DomainError, vn_now (giờ Việt Nam), new_id
         ├── enums.py          #   Enum trạng thái dùng chung
@@ -117,15 +119,26 @@ uvicorn main:app --app-dir src --reload
 ```
 Mở trình duyệt tại: **http://127.0.0.1:8000** · Tài liệu API tự sinh của FastAPI: **http://127.0.0.1:8000/docs**
 
-Các trang:
-- `/` — Trang chủ SaigonBite Dashboard (kiểm tra kết nối DB & link tới các module)
-- `/place-order` — Place an Order
-- `/incoming-orders` — Confirm or Reject an Incoming Order
-- `/kitchen` — Prepare an Order and Mark It Ready
-- `/deliveries` — Deliver an Order
-- `/catalogue` — Manage Brands and Menu Items
-- `/reports` — Produce Management Reports
-- `/health` — JSON health check
+Các trang (cột phải là vai trò được vào, theo sheet **CRUD Check**):
+
+| Trang | Use case | Vai trò |
+|---|---|---|
+| `/` | Trang chủ (kiểm tra DB & link tới các module) | Ai cũng vào được |
+| `/login` | Đăng nhập / đăng xuất, xem quyền của mình | Ai cũng vào được |
+| `/place-order` | Place an Order | Customer |
+| `/incoming-orders` | Confirm or Reject an Incoming Order | Kitchen Staff |
+| `/kitchen` | Prepare an Order and Mark It Ready | Kitchen Staff |
+| `/deliveries` | Deliver an Order | Shipper |
+| `/catalogue` | Manage Brands and Menu Items | Administrator |
+| `/reports` | Produce Management Reports | Manager |
+| `/health` | JSON health check | Ai cũng vào được |
+
+### Phân quyền (NFR-02)
+- Vào `/login` và chọn một tài khoản có sẵn trong dữ liệu mẫu (đăng nhập demo, chưa có mật khẩu vì use case "Manage user accounts" chưa làm).
+- Bảng quyền nằm ở `src/modules/auth/models.py` (`CRUD_CHECK`), chép từng dòng từ sheet CRUD Check: mỗi vai trò chỉ được Create/Read/Update/Delete một entity **trong đúng use case** ghi ở ô đó. Ví dụ Kitchen Staff đọc được Order trong Confirm/Reject nhưng không xem được báo cáo; Manager chỉ đọc.
+- Mỗi route khai báo quyền cần có, ví dụ `Depends(require(UseCase.CONFIRM_REJECT, "Order", "U"))`. Chưa đăng nhập → 401, không đủ quyền → 403 (trang HTML có link đăng nhập).
+- Quyền theo bản ghi: khách chỉ đặt đơn cho chính mình, nhân viên bếp chỉ thao tác đơn của hub mình. Danh tính lấy từ tài khoản đăng nhập, không lấy từ form.
+- Thêm vai trò Manager (`managers`) và Office Staff (`office_staff`) vào `schema.sql`/`seed.sql`. Database tạo từ trước khi có 2 bảng này phải tạo lại (xoá file `.db`, hoặc `docker compose down -v`).
 
 ### 4. Tuỳ chọn cổng (port)
 ```powershell
@@ -134,13 +147,13 @@ $env:PORT=8080; python src/main.py
 
 ### 5. Chạy test
 ```powershell
-python -m unittest discover -s tests -v
+python -m unittest discover -s src/tests -v
 ```
 Mỗi test dùng một database tạm tạo từ `schema.sql` + `seed.sql`, nên không đụng tới `src/infrastructure/database/saigonbite.db`.
 
 Chạy cùng bộ test trên MySQL (cần `docker compose up db` trước; mỗi test dựng lại database `saigonbite_test` nên mất vài phút):
 ```powershell
-$env:MYSQL_HOST="127.0.0.1"; $env:MYSQL_USER="root"; $env:MYSQL_PASSWORD="root"; python -m unittest discover -s tests
+$env:MYSQL_HOST="127.0.0.1"; $env:MYSQL_USER="root"; $env:MYSQL_PASSWORD="root"; python -m unittest discover -s src/tests
 ```
 
 ## Phạm vi đã làm (theo Iteration Plan)

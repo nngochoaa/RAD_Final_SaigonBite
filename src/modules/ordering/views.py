@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Dict, Optional
 
-from shared.layout import Markup, esc, options, render_notice, render_page, render_table, staff_picker, vnd
+from shared.layout import Markup, esc, options, render_notice, render_page, render_table, vnd
 
 
 class PlaceOrderView:
@@ -13,23 +13,17 @@ class PlaceOrderView:
     ) -> str:
         form = form or {}
         customer, hub = data["customer"], data["hub"]
-        customer_id = customer["customer_id"] if customer else ""
         hub_id = hub["hub_id"] if hub else ""
         hub_pairs = [
             (h["hub_id"], f'{h["name"]} (workload {h["active_workload"]}/{h["capacity_limit"]}, '
                           f'up to {h["max_delivery_distance_km"]} km)')
             for h in data["hubs"]
         ]
-        customer_pairs = [
-            (c["customer_id"], f'{c["full_name"]} ({"Local" if c["customer_type"] == "LOCAL" else "Tourist"})')
-            for c in data["customers"]
-        ]
         body = f"""
         <h1>Place an Order</h1>
         {render_notice(notice)}
         <form class="card" method="get" action="/place-order">
-          <div class="field"><label for="customer_id">Customer</label>
-            <select id="customer_id" name="customer_id">{options(customer_pairs, customer_id, "Choose customer")}</select></div>
+          <p style="margin-top:0;">Ordering as <strong>{esc(customer["full_name"] if customer else "")}</strong></p>
           <div class="field"><label for="hub_id">Hub</label>
             <select id="hub_id" name="hub_id">{options(hub_pairs, hub_id, "Choose hub")}</select></div>
           <div class="field"><label>&nbsp;</label><button class="btn" type="submit">Show menu</button></div>
@@ -76,7 +70,6 @@ class PlaceOrderView:
             )
         return f"""
         <form class="card" method="post" action="/place-order">
-          <input type="hidden" name="customer_id" value="{esc(customer["customer_id"])}">
           <input type="hidden" name="hub_id" value="{esc(hub["hub_id"])}">
           <h3 style="margin-top:0;">Menu at {esc(hub["name"])}</h3>
           {busy}
@@ -133,7 +126,6 @@ class IncomingOrderView:
         body = f"""
         <h1>Confirm or Reject Incoming Orders</h1>
         {render_notice(notice)}
-        {staff_picker("/incoming-orders", data["staff_list"], staff["staff_id"] if staff else "")}
         """
         if staff:
             hub = data["hub"]
@@ -142,12 +134,12 @@ class IncomingOrderView:
             if not data["orders"]:
                 body += '<div class="card">No pending orders at this hub.</div>'
             for order in data["orders"]:
-                body += self._order_card(order, staff["staff_id"])
+                body += self._order_card(order)
         return render_page("Confirm/Reject", "/incoming-orders", body)
 
-    def _order_card(self, o: Dict, staff_id: str) -> str:
+    def _order_card(self, o: Dict) -> str:
         item_rows = [[i["item_name_at_order"], i["quantity"]] for i in o["items"]]
-        hidden = f'<input type="hidden" name="staff_id" value="{esc(staff_id)}"><input type="hidden" name="order_id" value="{esc(o["order_id"])}">'
+        hidden = f'<input type="hidden" name="order_id" value="{esc(o["order_id"])}">'
         return f"""
         <div class="card">
           <h3 style="margin:0 0 4px;">{esc(o["order_id"])} · {esc(o["customer_name"])}</h3>

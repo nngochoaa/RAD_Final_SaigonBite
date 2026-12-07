@@ -47,6 +47,12 @@ INSERT INTO shippers (shipper_id, full_name, phone_number) VALUES
 ('shipper-02', 'Dang Hoang Nam', '0912345002'),
 ('shipper-03', 'Bui Van Khoa', '0912345003');
 
+INSERT INTO managers (manager_id, full_name) VALUES
+('manager-01', 'Hoang Gia Linh');
+
+INSERT INTO office_staff (office_staff_id, full_name) VALUES
+('office-01', 'Ngo Thanh Truc');
+
 -- ---------------------------------------------------------------------------
 -- 3. Brands, MenuItems & Association Class HubMenuItem
 -- ---------------------------------------------------------------------------

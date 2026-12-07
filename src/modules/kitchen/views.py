@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Dict, Optional
 
-from shared.layout import Markup, esc, render_notice, render_page, render_table, staff_picker
+from shared.layout import Markup, esc, render_notice, render_page, render_table
 
 
 class OrderPreparationView:
@@ -13,7 +13,6 @@ class OrderPreparationView:
         body = f"""
         <h1>Prepare Orders</h1>
         {render_notice(notice)}
-        {staff_picker("/kitchen", data["staff_list"], staff["staff_id"] if staff else "")}
         """
         if staff:
             hub = data["hub"]
@@ -23,7 +22,7 @@ class OrderPreparationView:
                     Markup(f'{esc(o["status"])}' + (' <span class="badge" style="background:#fee2e2;color:#991b1b;">Paused</span>' if o["paused"] else "")),
                     ", ".join(f'{i["quantity"]} x {i["item_name_at_order"]}' for i in o["items"]),
                     o["placed_at"],
-                    Markup(self._action(o, staff["staff_id"])),
+                    Markup(self._action(o)),
                 ]
                 for o in data["orders"]
             ]
@@ -40,7 +39,7 @@ class OrderPreparationView:
             """
         return render_page("Kitchen Prep", "/kitchen", body)
 
-    def _action(self, o: Dict, staff_id: str) -> str:
+    def _action(self, o: Dict) -> str:
         if o["status"] == "Accepted":
             path, label = "/kitchen/start", "Start preparation"
         else:
@@ -48,7 +47,6 @@ class OrderPreparationView:
         disabled = " disabled" if o["paused"] else ""
         return (
             f'<form class="inline" method="post" action="{path}">'
-            f'<input type="hidden" name="staff_id" value="{esc(staff_id)}">'
             f'<input type="hidden" name="order_id" value="{esc(o["order_id"])}">'
             f'<button class="btn" type="submit"{disabled}>{label}</button></form>'
         )

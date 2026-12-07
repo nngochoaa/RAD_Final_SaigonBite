@@ -16,14 +16,13 @@ def notice(msg: str = "", err: str = "") -> Dict[str, str]:
     return {"msg": msg, "err": err}
 
 
-def back_to(page: str, run: Callable[[], str], staff_id: str = "") -> RedirectResponse:
+def back_to(page: str, run: Callable[[], str]) -> RedirectResponse:
     """Post/Redirect/Get: run the action, then go back to its page with a success or error message."""
     try:
         result = {"msg": run()}
     except DomainError as error:
         result = {"err": str(error)}
-    keep = {"staff_id": staff_id} if staff_id else {}
-    return RedirectResponse(f"{page}?{urlencode({**keep, **result})}", status_code=303)
+    return RedirectResponse(f"{page}?{urlencode(result)}", status_code=303)
 
 
 async def form_fields(request: Request) -> Dict[str, str]:

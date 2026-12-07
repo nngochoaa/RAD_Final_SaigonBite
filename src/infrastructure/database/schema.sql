@@ -76,6 +76,17 @@ CREATE TABLE IF NOT EXISTS shippers (
     phone_number        VARCHAR(255) NOT NULL UNIQUE
 );
 
+-- Back-office actors from the CRUD Check (sign-in accounts for permissions, NFR-02)
+CREATE TABLE IF NOT EXISTS managers (
+    manager_id          VARCHAR(255) PRIMARY KEY,
+    full_name           VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS office_staff (
+    office_staff_id     VARCHAR(255) PRIMARY KEY,
+    full_name           VARCHAR(255) NOT NULL
+);
+
 -- ---------------------------------------------------------------------------
 -- 3. Catalogue (Brand, MenuItem, Association Class HubMenuItem)
 -- ---------------------------------------------------------------------------

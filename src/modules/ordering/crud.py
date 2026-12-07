@@ -11,15 +11,6 @@ Conn = Optional[sqlite3.Connection]
 
 
 class CustomerRepository:
-    def find_all(self) -> List[Dict]:
-        return query_all(
-            """
-            SELECT c.*, lc.phone_number FROM customers c
-            LEFT JOIN local_customers lc ON lc.customer_id = c.customer_id
-            ORDER BY c.customer_type, c.full_name
-            """
-        )
-
     def find_by_id(self, customer_id: str, conn: Conn = None) -> Optional[Dict]:
         return query_one(
             """
