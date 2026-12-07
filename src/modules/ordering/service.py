@@ -16,6 +16,7 @@ from modules.ordering.schemas import parse_quantity
 from shared.enums import CustomerType, OrderStatus, PaymentMethod, PaymentStatus
 
 Conn = Optional[sqlite3.Connection]
+MAX_ADDRESS = 300
 
 
 def _to_customer(row: Dict) -> Customer:
@@ -75,15 +76,24 @@ class PlaceOrderController:
         if not lines:
             raise DomainError("Add at least one item to the order.")
 
-        address = next(
-            (a for a in self.customers.find_addresses(customer.customer_id, conn) if a["address_id"] == form.get("address_id")),
-            None,
-        )
+        new_address = form.get("new_address", "").strip()
+        if len(new_address) > MAX_ADDRESS:
+            raise DomainError(f"The delivery address is too long (at most {MAX_ADDRESS} characters).")
+        if new_address:
+            # A new address is saved with the order (place_order); customers may be somewhere new each time.
+            # shortcut: no geocoding, so it takes the hub's coordinates (base delivery fee, never out of range);
+            # add a map pin or a geocoding API (DistanceCalculationGateway) for real distances.
+            address = {"address_id": None, "full_address": new_address, "latitude": hub.latitude, "longitude": hub.longitude}
+        else:
+            address = next(
+                (a for a in self.customers.find_addresses(customer.customer_id, conn) if a["address_id"] == form.get("address_id")),
+                None,
+            )
         if address is None:
-            raise DomainError("Choose a delivery address.")
+            raise DomainError("Choose a saved delivery address or enter a new one.")
         contact = form.get("contact", "").strip()
         if not contact:
-            raise DomainError("Enter a contact phone number for the shipper.")
+            raise DomainError("Enter a contact for the shipper: a phone number, or your hotel and room.")
 
         method = form.get("payment_method", "")
         if method not in [m.value for m in customer.get_allowed_payment_methods()]:
@@ -150,6 +160,11 @@ class PlaceOrderController:
                 raise DomainError("The price changed since you reviewed it. Please review the new price and confirm again.")
 
             now = vn_now()
+            if quote["address"]["address_id"] is None:
+                first = not self.customers.find_addresses(quote["customer_id"], uow.conn)
+                quote["address"]["address_id"] = new_id("addr")
+                self.customers.add_address(uow.conn, {**quote["address"], "customer_id": quote["customer_id"],
+                                                      "is_default": 1 if first else 0})
             order_id = new_id("ord")
             order = {
                 "order_id": order_id,

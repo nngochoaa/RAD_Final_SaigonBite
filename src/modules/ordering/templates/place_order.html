@@ -45,14 +45,25 @@
   <h3>Delivery &amp; payment</h3>
   {% set chosen_address = form.get("address_id", data.addresses[0].address_id if data.addresses else "") %}
   <div class="form-row">
-    <div class="field grow"><label for="address_id">Delivery address</label>
+    {% if data.addresses %}
+    <div class="field grow"><label for="address_id">Saved address</label>
       <select id="address_id" name="address_id">
         {% for a in data.addresses %}
         <option value="{{ a.address_id }}"{% if a.address_id == chosen_address %} selected{% endif %}>{{ a.full_address }}</option>
         {% endfor %}
       </select></div>
-    <div class="field"><label for="contact">Contact phone</label>
-      <input id="contact" name="contact" type="tel" autocomplete="tel" value="{{ form.get("contact", customer.get("phone_number") or "") }}"></div>
+  </div>
+  <div class="form-row">
+    {% endif %}
+    <div class="field grow"><label for="new_address">{{ "Or deliver somewhere new" if data.addresses else "Delivery address" }}</label>
+      <input id="new_address" name="new_address" value="{{ form.get("new_address", "") }}" maxlength="300" autocomplete="street-address"
+             placeholder="House number, street, ward, district (or hotel name)"{% if not data.addresses %} required{% else %} aria-describedby="new-address-help"{% endif %}>
+      {% if data.addresses %}<small id="new-address-help" class="muted">Leave empty to use the saved address.</small>{% endif %}</div>
+  </div>
+  <div class="form-row">
+    <div class="field grow"><label for="contact">Contact for the shipper</label>
+      <input id="contact" name="contact" autocomplete="tel" placeholder="Phone number, or hotel and room"
+             value="{{ form.get("contact", customer.get("phone_number") or "") }}" required></div>
   </div>
   <div class="form-row">
     <div class="field"><label for="payment_method">Payment method</label>

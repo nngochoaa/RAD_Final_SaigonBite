@@ -12,7 +12,7 @@
 |---|---|---|---|---|---|
 | 1 | `Customer` *(abstract)* | `customers` | `customer_id` | — | Supertype table trong chiến lược **Class Table Inheritance**; chứa `customer_type` (`LOCAL` / `FOREIGN_TOURIST`) |
 | 2 | `LocalCustomer` | `local_customers` | `customer_id` | `customer_id → customers(customer_id)` | Subtype 1:1 với `customers` (`ON DELETE CASCADE`); thuộc tính riêng: `phone_number`, `district`, `loyalty_points` |
-| 3 | `ForeignTourist` | `foreign_tourists` | `customer_id` | `customer_id → customers(customer_id)` | Subtype 1:1 với `customers` (`ON DELETE CASCADE`); thuộc tính riêng: `nationality`, `passport_number`, `hotel_name`, `preferred_currency` |
+| 3 | `ForeignTourist` | `foreign_tourists` | `customer_id` | `customer_id → customers(customer_id)` | Subtype 1:1 với `customers` (`ON DELETE CASCADE`); thuộc tính riêng: `nationality`, `passport_number`, `email` (UNIQUE, dùng để đăng nhập), `hotel_name`, `preferred_currency` |
 | 4 | `DeliveryAddress` | `delivery_addresses` | `address_id` | `customer_id → customers(customer_id)` | Lưu các địa chỉ giao hàng đã lưu của khách hàng (UC1) |
 | 5 | `Admin` | `admins` | `admin_id` | — | Tác nhân quản trị catalogue (UC5) |
 | 6 | `Hub` | `hubs` | `hub_id` | — | Bếp trung tâm / điểm điều phối; `activeWorkload` và `acceptingOrders` là thuộc tính suy diễn (derived) không lưu cứng |

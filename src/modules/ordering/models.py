@@ -43,6 +43,7 @@ class LocalCustomer(Customer):
 class ForeignTourist(Customer):
     nationality: str = ""
     passport_number: str = ""
+    email: str = ""
     hotel_name: Optional[str] = None
     preferred_currency: str = "VND"
 
