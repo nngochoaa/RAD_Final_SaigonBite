@@ -1,0 +1,42 @@
+@startuml UC3_iii_UI_View
+title UC3 - iii. UI (View)\nPrepare an Order and Mark It Ready | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+hide circle
+hide empty members
+
+class OrderPreparationView <<view>> {
+  -controller: OrderPreparationController
+  -staff: KitchenStaff
+  -selectedOrderId: UUID [0..1]
+  --
+  +openQueue(hubId: UUID): void
+  +selectOrder(orderId: UUID): void
+  +startPreparation(): void
+  +markReady(): void
+  +reportStockIssue(itemId: UUID, reason: String): void
+  -showQueue(queue: ActiveOrderQueue): void
+  -showOrderDetails(details: PreparationOrderDetails): void
+  -showResult(result: PreparationResult): void
+}
+
+class OrderPreparationController <<controller>>
+class ActiveOrderQueue <<DTO>>
+class PreparationOrderDetails <<DTO>>
+class PreparationResult <<DTO>>
+
+OrderPreparationView --> OrderPreparationController : sends staff actions
+OrderPreparationView ..> ActiveOrderQueue : shows active or empty queue
+OrderPreparationView ..> PreparationOrderDetails : shows items and pause status
+OrderPreparationView ..> PreparationResult : shows confirmation or invalidStateError
+@enduml

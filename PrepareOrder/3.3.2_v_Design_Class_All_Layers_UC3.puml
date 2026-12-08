@@ -1,0 +1,112 @@
+@startuml UC3_v_Design_Class_All_Layers
+title UC3 - v. Design Class Diagram (All Layers)\nPrepare an Order and Mark It Ready | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+skinparam package {
+  BorderColor #5A6B82
+}
+hide circle
+hide empty members
+
+package "UI (View)" as P_View {
+  class OrderPreparationView <<view>> {
+    -controller: OrderPreparationController
+    -staff: KitchenStaff
+    -selectedOrderId: UUID [0..1]
+    --
+    +openQueue(hubId: UUID): void
+    +selectOrder(orderId: UUID): void
+    +startPreparation(): void
+    +markReady(): void
+    +reportStockIssue(itemId: UUID, reason: String): void
+    -showQueue(queue: ActiveOrderQueue): void
+    -showOrderDetails(details: PreparationOrderDetails): void
+    -showResult(result: PreparationResult): void
+  }
+}
+
+package "Controller" as P_Controller {
+  class OrderPreparationController <<controller>> {
+    -orders: OrderRepository
+    -hubs: HubRepository
+    -hubItems: HubMenuItemRepository
+    -stockIssues: StockIssueRepository
+    -transaction: UnitOfWork
+    -notifications: OrderNotificationGateway
+    -shippers: ShipperDispatchGateway
+    -officeReview: OfficeReviewGateway
+    -hubOrdering: HubOrderingGateway
+    --
+    +openActiveOrdersQueue(staff: KitchenStaff, hubId: UUID): ActiveOrderQueue
+    +selectOrder(staff: KitchenStaff, orderId: UUID): PreparationOrderDetails
+    +startPreparation(staff: KitchenStaff, orderId: UUID): PreparationResult
+    +markOrderReady(staff: KitchenStaff, orderId: UUID): PreparationResult
+    +flagOrderForReview(staff: KitchenStaff, orderId: UUID, itemId: UUID, reason: String): PreparationResult
+    -requireAssignedHub(staff: KitchenStaff, hubId: UUID): void
+    -buildOrderDetails(order: Order): PreparationOrderDetails
+  }
+  class ActiveOrderQueue <<DTO>>
+  class PreparationOrderDetails <<DTO>>
+  class PreparationItemDetails <<DTO>>
+  class PreparationResult <<DTO>>
+  ActiveOrderQueue "1" *-- "0..*" PreparationOrderDetails
+  PreparationOrderDetails "1" *-- "1..*" PreparationItemDetails
+}
+
+package "Domain" as P_Domain {
+  class Hub <<domain>>
+  class KitchenStaff <<domain>>
+  class Order <<domain>>
+  class OrderItem <<domain>>
+  class StockIssue <<domain>>
+  class MenuItem <<domain>>
+  class HubMenuItem <<domain>>
+  Hub "1" -- "0..*" KitchenStaff : employs
+  Hub "1" -- "0..*" Order : receives
+  Hub "1" -- "0..*" HubMenuItem : offers
+  Order "1" *-- "1..*" OrderItem : contains
+  OrderItem "0..*" --> "1" MenuItem : ordered item
+  OrderItem "1" -- "0..*" StockIssue : affected by
+  KitchenStaff "1" -- "0..*" StockIssue : reports
+  MenuItem "1" -- "0..*" HubMenuItem : offered at
+}
+
+package "Data Access" as P_DA {
+  interface UnitOfWork <<interface>>
+  interface OrderRepository <<repository>>
+  interface HubRepository <<repository>>
+  interface HubMenuItemRepository <<repository>>
+  interface StockIssueRepository <<repository>>
+}
+
+package "External Service Ports" as P_Ports {
+  interface OrderNotificationGateway <<interface>> {
+    +updateTracking(customerId: UUID, orderId: UUID, status: OrderStatus): void
+  }
+  interface ShipperDispatchGateway <<interface>> {
+    +notifyOrderReadyForPickup(hubId: UUID, orderId: UUID): void
+  }
+  interface OfficeReviewGateway <<interface>> {
+    +notifyOrderFlaggedForReview(orderId: UUID, itemId: UUID, reason: String): void
+  }
+  interface HubOrderingGateway <<interface>> {
+    +publishAcceptingOrders(hubId: UUID): void
+  }
+}
+
+OrderPreparationView --> OrderPreparationController : sends staff actions
+OrderPreparationController ..> P_Domain : applies transition rules
+OrderPreparationController ..> P_DA : reads and saves
+OrderPreparationController ..> P_Ports : triggers side effects
+P_DA ..> P_Domain : loads entities
+@enduml
