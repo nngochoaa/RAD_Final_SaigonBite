@@ -1,0 +1,62 @@
+@startuml UC2_iv_Data_Access
+title UC2 - iv. Data Access\nConfirm or Reject an Incoming Order | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+skinparam package {
+  BorderColor #5A6B82
+}
+hide circle
+hide empty members
+
+package "Data Access" {
+  interface UnitOfWork <<interface>> {
+    +begin(): void
+    +commit(): void
+    +rollback(): void
+  }
+  interface OrderRepository <<repository>> {
+    +findPendingByHub(hubId: UUID): List<Order>
+    +findById(orderId: UUID): Order [0..1]
+    +findByIdForUpdate(orderId: UUID): Order [0..1]
+    +save(order: Order): void
+  }
+  interface HubRepository <<repository>> {
+    +findById(hubId: UUID): Hub [0..1]
+    +findByIdForUpdate(hubId: UUID): Hub [0..1]
+  }
+  interface HubMenuItemRepository <<repository>> {
+    +findByHubAndItems(hubId: UUID, itemIds: Set<UUID>): List<HubMenuItem>
+    +saveAll(items: List<HubMenuItem>): void
+  }
+}
+
+package "Domain References" {
+  class Order <<domain>>
+  class Hub <<domain>>
+  class HubMenuItem <<domain>>
+}
+
+UnitOfWork ..> OrderRepository : coordinates
+UnitOfWork ..> HubRepository : coordinates
+UnitOfWork ..> HubMenuItemRepository : coordinates
+OrderRepository ..> Order : loads and saves
+HubRepository ..> Hub : loads
+HubMenuItemRepository ..> HubMenuItem : loads and saves
+
+note as N1
+  Decisions use one transaction and acquire the hub lock before the order lock.
+  Order reads include items, customer and payment. Hub reads include current workload data.
+  The final Pending check uses the locked order. Acceptance checks capacity under the hub lock.
+  Rejection saves the order and hub-specific stockout updates in the same transaction.
+end note
+@enduml

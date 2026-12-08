@@ -1,0 +1,106 @@
+@startuml UC2_v_Design_Class_All_Layers
+title UC2 - v. Design Class Diagram (All Layers)\nConfirm or Reject an Incoming Order | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+skinparam package {
+  BorderColor #5A6B82
+}
+hide circle
+hide empty members
+
+package "UI (View)" as P_View {
+  class IncomingOrderView <<view>> {
+    -controller: IncomingOrderController
+    -staff: KitchenStaff
+    -selectedOrderId: UUID [0..1]
+    --
+    +openQueue(hubId: UUID): void
+    +selectOrder(orderId: UUID): void
+    +confirmAcceptance(): void
+    +submitRejection(reason: String, itemIds: Set<UUID>): void
+    -showQueue(queue: IncomingOrderQueue): void
+    -showOrderDetails(details: OrderDetails): void
+    -showDecisionResult(result: OrderDecisionResult): void
+  }
+}
+
+package "Controller" as P_Controller {
+  class IncomingOrderController <<controller>> {
+    -orders: OrderRepository
+    -hubs: HubRepository
+    -hubItems: HubMenuItemRepository
+    -transaction: UnitOfWork
+    -notifications: OrderNotificationGateway
+    -refunds: RefundGateway
+    -hubOrdering: HubOrderingGateway
+    --
+    +openIncomingOrdersQueue(staff: KitchenStaff, hubId: UUID): IncomingOrderQueue
+    +selectOrder(staff: KitchenStaff, orderId: UUID): OrderDetails
+    +acceptOrder(staff: KitchenStaff, orderId: UUID): OrderDecisionResult
+    +rejectOrder(staff: KitchenStaff, orderId: UUID, reason: String, itemIds: Set<UUID>): OrderDecisionResult
+    -requireAssignedHub(staff: KitchenStaff, hubId: UUID): void
+    -buildOrderDetails(order: Order, hub: Hub): OrderDetails
+  }
+  class IncomingOrderQueue <<DTO>>
+  class OrderDetails <<DTO>>
+  class OrderItemDetails <<DTO>>
+  class OrderDecisionResult <<DTO>>
+  IncomingOrderQueue "1" *-- "0..*" OrderDetails
+  OrderDetails "1" *-- "1..*" OrderItemDetails
+}
+
+package "Domain" as P_Domain {
+  class KitchenStaff <<domain>>
+  abstract class Customer <<domain>>
+  class Hub <<domain>>
+  class Order <<domain>>
+  class OrderItem <<domain>>
+  class Payment <<domain>>
+  class HubMenuItem <<domain>>
+  class MenuItem <<domain>>
+  KitchenStaff "0..*" -- "1" Hub : assigned to
+  Customer "1" -- "0..*" Order : places
+  Hub "1" -- "0..*" Order : receives
+  Order "1" -- "1" Payment : has
+  Order "1" *-- "1..*" OrderItem : contains
+  Hub "1" -- "0..*" HubMenuItem : offers
+  HubMenuItem "0..*" -- "1" MenuItem : refers to
+  OrderItem "0..*" -- "1" MenuItem : ordered item
+}
+
+package "Data Access" as P_DA {
+  interface UnitOfWork <<interface>>
+  interface OrderRepository <<repository>>
+  interface HubRepository <<repository>>
+  interface HubMenuItemRepository <<repository>>
+}
+
+package "External Service Ports" as P_Ports {
+  interface OrderNotificationGateway <<interface>> {
+    +notifyAccepted(customerId: UUID, orderId: UUID): void
+    +notifyRejected(customerId: UUID, orderId: UUID, reason: String): void
+  }
+  interface RefundGateway <<interface>> {
+    +initiateRefund(paymentId: UUID): void
+  }
+  interface HubOrderingGateway <<interface>> {
+    +publishAtCapacity(hubId: UUID): void
+  }
+}
+
+IncomingOrderView --> IncomingOrderController : sends staff actions
+IncomingOrderController ..> P_Domain : applies decision rules
+IncomingOrderController ..> P_DA : reads and saves
+IncomingOrderController ..> P_Ports : triggers side effects
+P_DA ..> P_Domain : loads entities
+@enduml

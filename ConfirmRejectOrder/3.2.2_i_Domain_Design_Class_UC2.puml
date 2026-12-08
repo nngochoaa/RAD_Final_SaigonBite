@@ -1,0 +1,123 @@
+@startuml UC2_i_Domain_Design_Class
+title UC2 - i. Domain Design Classes\nConfirm or Reject an Incoming Order | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+hide circle
+hide empty members
+
+class KitchenStaff <<domain>> {
+  -staffId: UUID
+  -fullName: String
+  --
+  +getAssignedHubId(): UUID
+}
+
+abstract class Customer <<domain>> {
+  -customerId: UUID
+  -fullName: String
+  -preferredLanguage: String
+  --
+  +getCustomerId(): UUID
+  +getPreferredLanguage(): String
+}
+
+class Hub <<domain>> {
+  -hubId: UUID
+  -name: String
+  -capacityLimit: Integer
+  -maxDeliveryDistanceKm: Decimal
+  -/activeWorkload: Integer {readOnly}
+  -/acceptingOrders: Boolean {readOnly}
+  --
+  +getHubId(): UUID
+  +getCapacityLimit(): Integer
+  +getActiveWorkload(): Integer
+  +getRemainingCapacity(): Integer
+  +isAcceptingOrders(): Boolean
+  +isDeliveryEligible(distanceKm: Decimal): Boolean
+}
+
+class Order <<domain>> {
+  -orderId: UUID
+  -status: OrderStatus
+  -placedAt: DateTime
+  -deliveryAddress: String
+  -distanceKm: Decimal
+  -acceptedAt: DateTime [0..1]
+  -rejectionReason: String [0..1]
+  --
+  +getOrderId(): UUID
+  +getPlacedAt(): DateTime
+  +getDeliveryAddress(): String
+  +getDistanceKm(): Decimal
+  +isPending(): Boolean
+  +getItems(): List<OrderItem>
+  +getCustomerId(): UUID
+  +getPayment(): Payment
+  +accept(at: DateTime): void
+  +reject(reason: String): void
+  +getRejectionReason(): String [0..1]
+  -ensurePending(): void
+}
+
+class OrderItem <<domain>> {
+  -orderItemId: UUID
+  -itemNameAtOrder: String
+  -quantity: Integer
+  --
+  +getItemNameAtOrder(): String
+  +getQuantity(): Integer
+  +getMenuItemId(): UUID
+}
+
+class Payment <<domain>> {
+  -paymentId: UUID
+  -method: PaymentMethod
+  -status: PaymentStatus
+  -amountDue: Decimal
+  --
+  +getPaymentId(): UUID
+  +isPaidOnline(): Boolean
+}
+
+class HubMenuItem <<domain>> {
+  -availability: ItemAvailability
+  -updatedAt: DateTime
+  --
+  +isAvailable(): Boolean
+  +markUnavailable(at: DateTime): void
+}
+
+class MenuItem <<domain>> {
+  -menuItemId: UUID
+  -name: String
+  --
+  +getMenuItemId(): UUID
+  +getName(): String
+}
+
+KitchenStaff "0..*" -- "1" Hub : assigned to
+Customer "1" -- "0..*" Order : places
+Hub "1" -right- "0..*" Order : receives
+Order "1" -right- "1" Payment : has
+Order "1" *-- "1..*" OrderItem : contains
+Hub "1" -- "0..*" HubMenuItem : offers
+HubMenuItem "0..*" -- "1" MenuItem : refers to
+OrderItem "0..*" -- "1" MenuItem : ordered item
+
+note bottom of Order
+  accept() and reject() call ensurePending() first:
+  only a Pending order can be decided (FR-11).
+  reject() requires a non-blank reason (FR-12).
+end note
+@enduml

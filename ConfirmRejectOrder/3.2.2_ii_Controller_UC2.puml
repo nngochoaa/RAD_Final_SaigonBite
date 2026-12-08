@@ -1,0 +1,70 @@
+@startuml UC2_ii_Controller
+title UC2 - ii. Controller\nConfirm or Reject an Incoming Order | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+hide circle
+hide empty members
+
+class IncomingOrderController <<controller>> {
+  -orders: OrderRepository
+  -hubs: HubRepository
+  -hubItems: HubMenuItemRepository
+  -transaction: UnitOfWork
+  -notifications: OrderNotificationGateway
+  -refunds: RefundGateway
+  -hubOrdering: HubOrderingGateway
+  --
+  +openIncomingOrdersQueue(staff: KitchenStaff, hubId: UUID): IncomingOrderQueue
+  +selectOrder(staff: KitchenStaff, orderId: UUID): OrderDetails
+  +acceptOrder(staff: KitchenStaff, orderId: UUID): OrderDecisionResult
+  +rejectOrder(staff: KitchenStaff, orderId: UUID, reason: String, itemIds: Set<UUID>): OrderDecisionResult
+  -requireAssignedHub(staff: KitchenStaff, hubId: UUID): void
+  -buildOrderDetails(order: Order, hub: Hub): OrderDetails
+}
+
+class IncomingOrderQueue <<DTO>> {
+  +hubId: UUID {readOnly}
+  +orders: List<OrderDetails> {readOnly}
+  +activeWorkload: Integer {readOnly}
+  +capacityLimit: Integer {readOnly}
+}
+
+class OrderDetails <<DTO>> {
+  +orderId: UUID {readOnly}
+  +placedAt: DateTime {readOnly}
+  +deliveryAddress: String {readOnly}
+  +items: List<OrderItemDetails> {readOnly}
+  +deliveryEligible: Boolean {readOnly}
+  +remainingCapacity: Integer {readOnly}
+}
+
+class OrderItemDetails <<DTO>> {
+  +menuItemId: UUID {readOnly}
+  +itemNameAtOrder: String {readOnly}
+  +quantity: Integer {readOnly}
+  +available: Boolean {readOnly}
+}
+
+class OrderDecisionResult <<DTO>> {
+  +orderId: UUID {readOnly}
+  +code: OrderDecisionCode {readOnly}
+  +updatedWorkload: Integer [0..1] {readOnly}
+  +hubAcceptingOrders: Boolean [0..1] {readOnly}
+}
+
+IncomingOrderController ..> IncomingOrderQueue : returns
+IncomingOrderController ..> OrderDetails : returns
+IncomingOrderController ..> OrderDecisionResult : returns
+IncomingOrderQueue "1" *-- "0..*" OrderDetails
+OrderDetails "1" *-- "1..*" OrderItemDetails
+@enduml
