@@ -1,0 +1,119 @@
+@startuml UC2_CRC_Cards
+title UC2 - 3.2.3 CRC Cards\nConfirm or Reject an Incoming Order | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam roundCorner 4
+skinparam wrapWidth 420
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #DCE6F2
+  BorderColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+  FontStyle bold
+}
+hide circle
+hide empty members
+
+class "IncomingOrderView" as View <<view>> {
+  .. Responsibilities ..
+  - Let kitchen staff open the incoming orders queue of their hub
+  - Show Pending orders with items, quantities, workload and capacity limit (or an empty queue)
+  - Show the checks of a selected order: item availability, delivery eligibility, remaining capacity
+  - Capture the acceptance confirmation, or the rejection reason and out-of-stock items
+  - Show the decision result or an error (not Pending, hub at capacity, missing reason)
+  .. Collaborators ..
+  - IncomingOrderController
+  - IncomingOrderQueue, OrderDetails, OrderDecisionResult
+}
+
+class "IncomingOrderController" as Ctrl <<controller>> {
+  .. Responsibilities ..
+  - Check that the kitchen staff member is assigned to the requested hub
+  - Load the hub's Pending orders and build the queue and order details
+  - Accept an order in one transaction: lock hub, then order; confirm still Pending
+    and hub has capacity; save; notify customer (FR-11, FR-13)
+  - Reject an order with a mandatory reason; mark out-of-stock hub items Unavailable;
+    save; notify customer; refund if paid online (FR-12, FR-16, FR-30)
+  - Publish that the hub has reached capacity when the accepted order fills it (FR-13)
+  .. Collaborators ..
+  - IncomingOrderView
+  - KitchenStaff, Hub, Order, HubMenuItem, Payment
+  - OrderRepository, HubRepository, HubMenuItemRepository, UnitOfWork
+  - OrderNotificationGateway, RefundGateway, HubOrderingGateway
+}
+
+class "KitchenStaff" as Staff <<domain>> {
+  .. Responsibilities ..
+  - Know the staff member's identity
+  - Provide the assigned hub, so staff only decide orders at that hub
+  .. Collaborators ..
+  - Hub
+}
+
+class "Hub" as Hub <<domain>> {
+  .. Responsibilities ..
+  - Know capacity limit, max delivery distance and active workload
+    (accepted orders not yet Ready)
+  - Calculate remaining capacity; report if still accepting orders (FR-13, A-03)
+  - Check whether a delivery distance is within its delivery range
+  - Know which menu items it offers
+  .. Collaborators ..
+  - Order
+  - HubMenuItem
+  - KitchenStaff
+}
+
+class "Order" as Order <<domain>> {
+  .. Responsibilities ..
+  - Know placed time, delivery address, distance, status,
+    acceptance time and rejection reason
+  - Provide its order items for availability checks
+  - Accept itself (Pending -> Accepted) and record acceptance time (FR-11)
+  - Reject itself (Pending -> Rejected) with a non-blank reason (FR-12)
+  - Refuse any decision when no longer Pending (ensurePending)
+  .. Collaborators ..
+  - OrderItem
+  - Hub
+  - Payment
+  - Customer
+}
+
+class "OrderItem" as OrderItem <<domain>> {
+  .. Responsibilities ..
+  - Know the ordered quantity and the item name captured at order time
+  - Provide the menu item it refers to, for the hub availability check
+  .. Collaborators ..
+  - Order
+  - MenuItem
+}
+
+class "HubMenuItem" as HubMenuItem <<domain>> {
+  .. Responsibilities ..
+  - Know if a menu item is Available or Unavailable at a hub and when it changed
+  - Mark itself Unavailable when an order is rejected for a stockout (FR-16)
+  .. Collaborators ..
+  - Hub
+  - MenuItem
+}
+
+class "Payment" as Payment <<domain>> {
+  .. Responsibilities ..
+  - Know the payment method, status and amount due
+  - Tell whether the order was paid online, so a rejected order is refunded (FR-30)
+  .. Collaborators ..
+  - Order
+}
+
+' Layout only (hidden links arrange the cards in rows)
+View -[hidden]right- Ctrl
+View -[hidden]down- Staff
+Ctrl -[hidden]down- Order
+Staff -[hidden]right- Hub
+Hub -[hidden]right- Order
+Staff -[hidden]down- OrderItem
+OrderItem -[hidden]right- HubMenuItem
+HubMenuItem -[hidden]right- Payment
+@enduml
