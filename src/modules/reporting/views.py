@@ -10,5 +10,6 @@ from modules.auth.navigation import page_context
 
 
 class ManagementReportView:
-    def render(self, user: SignedInUser, data: Dict) -> str:
-        return render("reporting/reports.html", data=data, **page_context(user))
+    def render(self, user: SignedInUser, data: Dict, period: Dict, error: str = "") -> str:
+        data = {"sales": None, "performance": None, **data}  # strict template: keys exist even without a period
+        return render("reporting/reports.html", data=data, period=period, error=error, **page_context(user))
