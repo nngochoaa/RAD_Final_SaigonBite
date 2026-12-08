@@ -46,6 +46,20 @@
     </section>
   </div>
 </section>
+{% set p = data.performance %}
+<section aria-labelledby="perf-title" style="margin-bottom: var(--space-5)">
+  <h2 id="perf-title">Delivery performance · {{ p.start_date }} to {{ p.end_date }}</h2>
+  <div class="stats">
+    <div class="stat ok"><div class="stat-label">Delivered</div><div class="stat-value">{{ p.delivered }}</div></div>
+    <div class="stat danger"><div class="stat-label">Failed</div><div class="stat-value">{{ p.failed }}</div></div>
+    <div class="stat"><div class="stat-label">Average delivery time</div><div class="stat-value">{{ "%g"|format(p.average_minutes) ~ " min" if p.average_minutes is not none else "–" }}</div><div class="stat-note">pickup to door</div></div>
+  </div>
+  <section class="card">
+  {% call table(["Delivery", "Order", "Hub", "Shipper", "Status", "Minutes", "#Contact attempts"], empty="No deliveries finished in this period.") %}
+  {% for d in p.rows %}<tr><td><strong>{{ d.delivery_id }}</strong></td><td>{{ d.order_id }}</td><td>{{ d.hub_name }}</td><td>{{ d.shipper_name }}</td><td>{{ status_badge(d.status) }}</td><td class="num">{{ d.minutes if d.minutes is not none else "–" }}</td><td class="num">{{ d.contact_attempts }}</td></tr>{% endfor %}
+  {% endcall %}
+  </section>
+</section>
 {% endif %}
 
 <h2>Live overview</h2>
