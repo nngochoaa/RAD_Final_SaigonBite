@@ -12,6 +12,7 @@ from infrastructure.database.connection import UnitOfWork
 from shared.common import DomainError, vn_now
 from shared.enums import ItemAvailability, OrderStatus
 
+from modules.delivery.service import assign_ready_order
 from modules.ordering.service import load_order_for_staff, staff_queue
 
 
@@ -48,8 +49,11 @@ class OrderPreparationController:
             order = load_order_for_staff(uow.conn, staff_id, order_id)
             order.mark_ready(vn_now(), self.stock_issues.has_open_issue(order_id, uow.conn))
             self.orders.save_progress(uow.conn, order)
+            shipper = assign_ready_order(uow.conn, order_id)  # UC4 starts here: the order waits for this shipper
             hub = self.hubs.find_by_id(order.hub_id, uow.conn)
-        return f"Order {order_id} is Ready for pickup. Hub workload is now {hub['active_workload']}/{hub['capacity_limit']}."
+        handoff = f" Assigned to shipper {shipper}." if shipper else " No shipper is free yet."
+        return (f"Order {order_id} is Ready for pickup.{handoff} "
+                f"Hub workload is now {hub['active_workload']}/{hub['capacity_limit']}.")
 
 
 class MenuAvailabilityController:
