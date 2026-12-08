@@ -1,0 +1,282 @@
+@startuml erd
+title 4.3.1 SaigonBite Database ERD (persistent classes mapped to tables)\nAuthor: Đinh Ngọc Hoa - 524K0031 | Source: src/infrastructure/database/schema.sql
+!theme plain
+hide circle
+hide empty members
+skinparam linetype ortho
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam ArrowColor #475569
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #475569
+  HeaderBackgroundColor #DCE6F2
+}
+
+' ---------- Customers (Class Table Inheritance) ----------
+package "Customers" #EFF6FF {
+  entity "customers\n<<Customer {abstract}>>" as customers {
+    * customer_id : VARCHAR <<PK>>
+    --
+    * full_name : VARCHAR
+    * preferred_language : VARCHAR
+    * customer_type : VARCHAR  (LOCAL | FOREIGN_TOURIST)
+    * created_at : VARCHAR
+  }
+  entity "local_customers\n<<LocalCustomer>>" as local_customers {
+    * customer_id : VARCHAR <<PK, FK>>
+    --
+    * phone_number : VARCHAR <<UQ>>
+    * district : VARCHAR
+    * loyalty_points : INTEGER
+  }
+  entity "foreign_tourists\n<<ForeignTourist>>" as foreign_tourists {
+    * customer_id : VARCHAR <<PK, FK>>
+    --
+    * nationality : VARCHAR
+    * passport_number : VARCHAR
+    * email : VARCHAR <<UQ>>
+    hotel_name : VARCHAR
+    * preferred_currency : VARCHAR
+  }
+  entity "delivery_addresses\n<<DeliveryAddress>>" as delivery_addresses {
+    * address_id : VARCHAR <<PK>>
+    --
+    * customer_id : VARCHAR <<FK>>
+    * full_address : VARCHAR
+    * latitude : REAL
+    * longitude : REAL
+    * is_default : INTEGER
+  }
+}
+
+' ---------- Staff, hubs, accounts ----------
+package "Hubs & staff" #F0FDF4 {
+  entity "hubs\n<<Hub>>" as hubs {
+    * hub_id : VARCHAR <<PK>>
+    --
+    * name : VARCHAR <<UQ>>
+    * address : VARCHAR
+    * latitude : REAL
+    * longitude : REAL
+    * capacity_limit : INTEGER
+    * max_delivery_distance_km : REAL
+    * is_quiet_hub : INTEGER
+  }
+  entity "kitchen_staff\n<<KitchenStaff>>" as kitchen_staff {
+    * staff_id : VARCHAR <<PK>>
+    --
+    * hub_id : VARCHAR <<FK>>
+    * full_name : VARCHAR
+  }
+  entity "shippers\n<<Shipper>>" as shippers {
+    * shipper_id : VARCHAR <<PK>>
+    --
+    * full_name : VARCHAR
+    * phone_number : VARCHAR <<UQ>>
+  }
+  entity "admins\n<<Admin>>" as admins {
+    * admin_id : VARCHAR <<PK>>
+    --
+    * full_name : VARCHAR
+    * email : VARCHAR <<UQ>>
+  }
+  entity "managers\n<<Manager>>" as managers {
+    * manager_id : VARCHAR <<PK>>
+    --
+    * full_name : VARCHAR
+  }
+  entity "office_staff\n<<OfficeStaff>>" as office_staff {
+    * office_staff_id : VARCHAR <<PK>>
+    --
+    * full_name : VARCHAR
+  }
+  entity "user_accounts\n<<UserAccount>>" as user_accounts {
+    * username : VARCHAR <<PK>>
+    --
+    * password_hash : VARCHAR
+    * role : VARCHAR
+    * person_id : VARCHAR  (id in the role's table)
+    * is_active : INTEGER
+    UQ (role, person_id)
+  }
+}
+
+' ---------- Catalogue ----------
+package "Catalogue" #FDF2F8 {
+  entity "brands\n<<Brand>>" as brands {
+    * brand_id : VARCHAR <<PK>>
+    --
+    * name : VARCHAR <<UQ>>
+    * is_archived : INTEGER
+    managed_by_admin_id : VARCHAR <<FK>>
+  }
+  entity "menu_items\n<<MenuItem>>" as menu_items {
+    * menu_item_id : VARCHAR <<PK>>
+    --
+    * brand_id : VARCHAR <<FK>>
+    * name : VARCHAR
+    * description : VARCHAR
+    * base_price : REAL
+    * is_archived : INTEGER
+    managed_by_admin_id : VARCHAR <<FK>>
+  }
+  entity "hub_menu_items\n<<HubMenuItem {association class}>>" as hub_menu_items {
+    * hub_menu_item_id : VARCHAR <<PK>>
+    --
+    * hub_id : VARCHAR <<FK>>
+    * menu_item_id : VARCHAR <<FK>>
+    * availability : VARCHAR  (Available | Unavailable)
+    * updated_at : VARCHAR
+    UQ (hub_id, menu_item_id)
+  }
+  entity "vouchers\n<<Voucher>>" as vouchers {
+    * voucher_id : VARCHAR <<PK>>
+    --
+    * code : VARCHAR <<UQ>>
+    * discount_type : VARCHAR
+    * discount_value : REAL
+    * valid_from : VARCHAR
+    * valid_until : VARCHAR
+    * min_item_subtotal : REAL
+    * total_usage_limit : INTEGER
+    * per_customer_limit : INTEGER
+    * is_active : INTEGER
+    hub_id : VARCHAR <<FK>>
+    brand_id : VARCHAR <<FK>>
+  }
+}
+
+' ---------- Orders ----------
+package "Orders & fulfilment" #FFFBEB {
+  entity "orders\n<<Order>>" as orders {
+    * order_id : VARCHAR <<PK>>
+    --
+    * customer_id : VARCHAR <<FK>>
+    * hub_id : VARCHAR <<FK>>
+    voucher_id : VARCHAR <<FK>>
+    delivery_address_id : VARCHAR <<FK>>
+    * status : VARCHAR  (OrderStatus)
+    * placed_at : VARCHAR
+    * delivery_address : VARCHAR  (snapshot)
+    * delivery_contact : VARCHAR
+    * distance_km : REAL
+    * item_subtotal : REAL
+    * delivery_fee : REAL
+    * surcharge : REAL
+    * voucher_discount : REAL
+    * total_amount : REAL
+    accepted_at : VARCHAR
+    preparation_started_at : VARCHAR
+    ready_at : VARCHAR
+    delivered_at : VARCHAR
+    rejection_reason : VARCHAR
+  }
+  entity "order_items\n<<OrderItem>>" as order_items {
+    * order_item_id : VARCHAR <<PK>>
+    --
+    * order_id : VARCHAR <<FK>>
+    * menu_item_id : VARCHAR <<FK>>
+    hub_menu_item_id : VARCHAR <<FK>>
+    * item_name_at_order : VARCHAR  (snapshot)
+    * quantity : INTEGER
+    * unit_price_at_order : REAL  (snapshot)
+    * allocated_discount : REAL
+  }
+  entity "voucher_usages\n<<VoucherUsage {association class}>>" as voucher_usages {
+    * usage_id : VARCHAR <<PK>>
+    --
+    * voucher_id : VARCHAR <<FK>>
+    * customer_id : VARCHAR <<FK>>
+    * order_id : VARCHAR <<FK, UQ>>
+    * used_at : VARCHAR
+  }
+  entity "payments\n<<Payment>>" as payments {
+    * payment_id : VARCHAR <<PK>>
+    --
+    * order_id : VARCHAR <<FK, UQ>>
+    collected_by_shipper_id : VARCHAR <<FK>>
+    * method : VARCHAR  (COD | Online)
+    * status : VARCHAR  (Unpaid | Paid | Refunded)
+    * amount_due : REAL
+    amount_collected : REAL
+    transaction_ref : VARCHAR
+    paid_at / collected_at : VARCHAR
+    discrepancy_reason : VARCHAR
+    * office_review_required : INTEGER
+    * refunded_amount : REAL
+    refunded_at : VARCHAR
+  }
+  entity "deliveries\n<<Delivery>>" as deliveries {
+    * delivery_id : VARCHAR <<PK>>
+    --
+    * order_id : VARCHAR <<FK, UQ>>
+    * shipper_id : VARCHAR <<FK>>
+    * status : VARCHAR  (DeliveryStatus)
+    picked_up_at : VARCHAR
+    delivered_at : VARCHAR
+    failed_at : VARCHAR
+    failure_reason : VARCHAR
+    * contact_attempts : INTEGER
+    * office_review_required : INTEGER
+  }
+  entity "stock_issues\n<<StockIssue>>" as stock_issues {
+    * issue_id : VARCHAR <<PK>>
+    --
+    * order_item_id : VARCHAR <<FK>>
+    * reported_by_staff_id : VARCHAR <<FK>>
+    * reason : VARCHAR
+    * reported_at : VARCHAR
+    * review_status : VARCHAR  (Open | Resolved)
+  }
+  entity "item_refunds\n<<ItemRefund>>" as item_refunds {
+    * refund_id : VARCHAR <<PK>>
+    --
+    * order_item_id : VARCHAR <<FK>>
+    * amount : REAL
+    * recorded_at : VARCHAR
+    * reason : VARCHAR
+  }
+}
+
+' ---------- Relationships (crow's foot) ----------
+customers ||--o| local_customers : "is a"
+customers ||--o| foreign_tourists : "is a"
+customers ||--o{ delivery_addresses : saves
+customers ||--o{ orders : places
+customers ||--o{ voucher_usages : uses
+
+hubs ||--o{ kitchen_staff : employs
+hubs ||--o{ orders : prepares
+hubs ||--o{ hub_menu_items : offers
+hubs |o--o{ vouchers : "scopes"
+
+admins |o--o{ brands : manages
+admins |o--o{ menu_items : manages
+brands ||--o{ menu_items : owns
+brands |o--o{ vouchers : "scopes"
+menu_items ||--o{ hub_menu_items : "offered as"
+menu_items ||--o{ order_items : "ordered as"
+hub_menu_items |o--o{ order_items : "sold from"
+
+vouchers |o--o{ orders : "applied to"
+vouchers ||--o{ voucher_usages : "counted by"
+delivery_addresses |o--o{ orders : "delivered to"
+
+orders ||--|{ order_items : contains
+orders ||--o| voucher_usages : records
+orders ||--|| payments : "paid by"
+orders ||--o| deliveries : "delivered by"
+shippers ||--o{ deliveries : carries
+shippers |o--o{ payments : "collects COD"
+
+order_items ||--o{ stock_issues : "flagged by"
+kitchen_staff ||--o{ stock_issues : reports
+order_items ||--o{ item_refunds : "refunded by"
+
+note bottom of user_accounts
+  person_id points to customers, kitchen_staff,
+  shippers, admins, managers or office_staff
+  depending on role (checked by the application).
+end note
+@enduml

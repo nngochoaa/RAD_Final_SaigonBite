@@ -1,0 +1,53 @@
+@startuml seq_uc6_reports
+!include seq_style.iuml
+title 4.3.2 UC6 Produce Management Reports - sequence diagram with data access\nAuthor: Trần Hoàng Khải - 523V0003 | Read-only queries, no UnitOfWork (designed for Iteration 5)
+
+actor Manager
+box "view" #EFF6FF
+  boundary ManagementReportView as V
+end box
+box "controller" #F0FDF4
+  control ManagementReportController as C
+end box
+box "domain" #FFFBEB
+  entity "SalesReport\nHubWorkloadReport\nDeliveryPerformanceReport" as D
+end box
+box "dataaccess" #F5F3FF
+  participant OrderRepository as OR
+  participant HubRepository as HR
+  participant DeliveryRepository as DR
+end box
+database "SaigonBite DB" as DB
+
+Manager -> V : open **Management reports**, choose a report type
+alt Sales report (FR-25, FR-26, A-09)
+  Manager -> V : enter start and end date, press **Generate report**
+  V -> C : generateSalesReport(start_date, end_date)
+  activate C
+  C -> C : validate period (start <= end)
+  C -> OR : findSalesLines(start, end)
+  OR -> DB : SELECT DATE(o.delivered_at) AS day, oi.item_name_at_order,\nSUM(oi.quantity * oi.unit_price_at_order - oi.allocated_discount)\n  - COALESCE(SUM(r.amount), 0) AS net_sales\nFROM orders o JOIN payments p ON p.order_id = o.order_id\nJOIN order_items oi ON oi.order_id = o.order_id\nLEFT JOIN item_refunds r ON r.order_item_id = oi.order_item_id\nWHERE o.status = 'Delivered' AND p.status = 'Paid'\nAND o.delivered_at BETWEEN ? AND ?  -- Vietnam time\nGROUP BY day, oi.item_name_at_order
+  C -> D : SalesReport(lines): totals by delivery date + item breakdown
+  C --> V : SalesReport (zero values when no orders)
+  deactivate C
+else Hub workload report (FR-28, A-03)
+  Manager -> V : press **Generate report**
+  V -> C : generateHubWorkloadReport()
+  activate C
+  C -> HR : find_all()
+  HR -> DB : SELECT h.*, (SELECT COUNT(*) FROM orders o WHERE o.hub_id = h.hub_id\nAND o.status IN ('Accepted','Preparing')) AS active_workload\nFROM hubs h ORDER BY h.name
+  C -> D : HubWorkloadReport(hubs, retrieved_at = now)
+  C --> V : workload vs capacity_limit per hub
+  deactivate C
+else Delivery performance report (FR-29)
+  Manager -> V : enter start and end date, press **Generate report**
+  V -> C : generateDeliveryPerformanceReport(start_date, end_date)
+  activate C
+  C -> DR : findPerformance(start, end)
+  DR -> DB : SELECT SUM(status = 'Delivered') AS delivered,\nSUM(status = 'Failed') AS failed,\nAVG(minutes between picked_up_at and delivered_at) AS avg_minutes\nFROM deliveries\nWHERE COALESCE(delivered_at, failed_at) BETWEEN ? AND ?
+  C -> D : DeliveryPerformanceReport(delivered, failed, avg_minutes or N/A)
+  C --> V : counts and average duration
+  deactivate C
+end
+V --> Manager : report table with the retrieval time
+@enduml

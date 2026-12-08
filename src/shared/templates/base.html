@@ -6,23 +6,36 @@
   <title>{{ title }} — SaigonBite</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&family=Playfair+Display:wght@700;800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap">
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
-<body>
+{% from "shared/macros.html" import icon %}
+{# Signed-in users get the app shell (sidebar, menu may be empty); visitors get the simple top bar used by the landing and sign-in pages. #}
+{% set shell = user %}
+<body class="{{ 'app' if shell else 'site' }}">
   <a class="skip-link" href="#content">Skip to content</a>
-  <header>
-    <a class="brand" href="/">Saigon<span>Bite</span></a>
+{% if shell %}
+  <aside class="sidebar" aria-label="Workspace">
+    <a class="brand" href="/"><span class="logo-mark" aria-hidden="true">S</span><span>Saigon<b>Bite</b></span></a>
     <nav aria-label="Main">
     {% for item in menu %}
-      <a class="nav-link{% if item.path == active_path %} active{% endif %}" href="{{ item.path }}"
-         {%- if item.path == active_path %} aria-current="page"{% endif %}>{{ item.label }}</a>
+      <a class="side-link{% if item.path == active_path %} active{% endif %}" href="{{ item.path }}"
+         {%- if item.path == active_path %} aria-current="page"{% endif %}>{{ icon(item.path) }}<span>{{ item.label }}</span></a>
     {% endfor %}
     </nav>
+    <div class="side-account">
+      <a class="user-chip{% if active_path == "/account" %} active{% endif %}" href="/account">
+        <span class="avatar" aria-hidden="true">{{ user.full_name[:1] }}</span>
+        <span>{{ user.full_name }}<small>{{ user.role_label }}</small></span></a>
+      <form method="post" action="/logout"><button class="side-link signout" type="submit">{{ icon("/logout") }}<span>Sign out</span></button></form>
+    </div>
+  </aside>
+{% else %}
+  <header class="topbar">
+    <a class="brand" href="/"><span class="logo-mark" aria-hidden="true">S</span><span>Saigon<b>Bite</b></span></a>
     <div class="account">
     {% if user %}
-      <a class="nav-link user-chip{% if active_path == "/account" %} active{% endif %}" href="/account">
-        {{ user.full_name }}<small>{{ user.role_label }}</small></a>
+      <a class="nav-link" href="/account">{{ user.full_name }}</a>
       <form class="inline" method="post" action="/logout"><button class="nav-link nav-button" type="submit">Sign out</button></form>
     {% else %}
       {% if active_path != "/login" %}<a class="nav-link" href="/login">Sign in</a>{% endif %}
@@ -30,6 +43,7 @@
     {% endif %}
     </div>
   </header>
+{% endif %}
   <main id="content"{% if main_class is defined %} class="{{ main_class }}"{% endif %}>
 {% block content %}{% endblock %}
   </main>

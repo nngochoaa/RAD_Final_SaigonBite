@@ -2,30 +2,43 @@
 {% from "shared/macros.html" import table, status_badge %}
 {% set title = "Reports" %}
 {% set active_path = "/reports" %}
+{% set total_orders = data.orders_by_status.values()|sum %}
+{% set peak = (data.orders_by_status.values()|max) if data.orders_by_status else 1 %}
 {% block content %}
-<div class="page-head"><h1>Reports</h1><p>Read-only</p></div>
+<div class="page-head"><h1>Management reports</h1><p>Read-only overview · sales and delivery reports with a date range arrive in Iteration 5</p></div>
 <div class="stats">
-  <div class="stat"><div class="stat-label">Orders</div><div class="stat-value">{{ data.orders_by_status.values()|sum }}</div></div>
-  <div class="stat"><div class="stat-label">Hubs</div><div class="stat-value">{{ data.hubs|length }}</div></div>
-  <div class="stat"><div class="stat-label">Item refunds</div><div class="stat-value">{{ data.refunds.item_refund_count }}</div></div>
-  <div class="stat"><div class="stat-label">Total refunded</div><div class="stat-value">{{ data.refunds.total_item_refunds|vnd }}</div></div>
+  <div class="stat"><div class="stat-label">Orders</div><div class="stat-value">{{ total_orders }}</div><div class="stat-note">all states</div></div>
+  <div class="stat ok"><div class="stat-label">Delivered</div><div class="stat-value">{{ data.orders_by_status.get("Delivered", 0) }}</div><div class="stat-note">count towards sales</div></div>
+  <div class="stat warn"><div class="stat-label">Item refunds</div><div class="stat-value">{{ data.refunds.item_refund_count }}</div><div class="stat-note">after delivery</div></div>
+  <div class="stat danger"><div class="stat-label">Total refunded</div><div class="stat-value">{{ data.refunds.total_item_refunds|vnd }}</div><div class="stat-note">subtracted from net sales</div></div>
 </div>
-<div class="grid">
-  <div class="card">
-    <h3>Orders by status</h3>
-    {% call table(["Status", "#Orders"]) %}
-    {% for status, count in data.orders_by_status.items() %}<tr><td>{{ status_badge(status) }}</td><td class="num">{{ count }}</td></tr>{% endfor %}
-    {% endcall %}
-  </div>
-  <div class="card">
-    <h3>Hub workload</h3>
-    {% call table(["Hub", "#Active", "#Capacity", "Status"]) %}
+<div class="report-grid">
+  <section class="card" aria-labelledby="by-status">
+    <div class="card-head"><h3 id="by-status">Orders by status</h3><span class="muted">{{ total_orders }} orders</span></div>
+    <ul class="bar-list">
+    {% for status, count in data.orders_by_status.items() %}
+      <li>{{ status_badge(status) }}<span class="bar" aria-hidden="true"><span style="width: {{ (count / peak * 100)|round }}%"></span></span><span class="num">{{ count }}</span></li>
+    {% endfor %}
+    </ul>
+  </section>
+  <section class="card" aria-labelledby="workload">
+    <div class="card-head"><h3 id="workload">Hub workload</h3><span class="muted">Accepted + Preparing vs capacity</span></div>
     {% for h in data.hubs %}
     {% set full = h.active_workload >= h.capacity_limit %}
-    <tr><td>{{ h.name }}</td><td class="num">{{ h.active_workload }}</td><td class="num">{{ h.capacity_limit }}</td>
-      <td><span class="badge {{ "danger" if full else "ok" }}">{{ "Full" if full else "Accepting" }}</span></td></tr>
+    <div class="hub-meter">
+      <div class="hub-meter-head"><strong>{{ h.name }}</strong><span class="badge {{ "danger" if full else "ok" }}">{{ "Full" if full else "Accepting" }}</span></div>
+      <div class="hub-load-labels"><span>Active <strong>{{ h.active_workload }}</strong></span><span>Capacity <strong>{{ h.capacity_limit }}</strong></span></div>
+      <div class="meter-track" role="img" aria-label="{{ h.active_workload }} of {{ h.capacity_limit }} slots used"><div class="meter-fill{{ ' full' if full }}" style="width: {{ [h.active_workload / h.capacity_limit * 100, 100]|min|round }}%"></div></div>
+    </div>
     {% endfor %}
-    {% endcall %}
-  </div>
+  </section>
 </div>
+<section class="card" aria-labelledby="deliveries" style="margin-top: var(--space-5)">
+  <div class="card-head"><h3 id="deliveries">Delivery outcomes</h3><span class="muted">basis of the delivery performance report</span></div>
+  {% call table(["Delivery", "Order", "Shipper", "Status", "#Contact attempts"], empty="No deliveries yet.") %}
+  {% for d in data.deliveries %}
+  <tr><td><strong>{{ d.delivery_id }}</strong></td><td>{{ d.order_id }}</td><td>{{ d.shipper_name }}</td><td>{{ status_badge(d.status) }}</td><td class="num">{{ d.contact_attempts }}</td></tr>
+  {% endfor %}
+  {% endcall %}
+</section>
 {% endblock %}

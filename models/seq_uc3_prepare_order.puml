@@ -1,0 +1,82 @@
+@startuml seq_uc3_prepare_order
+!include seq_style.iuml
+title 4.3.2 UC3 Prepare an Order and Mark It Ready - sequence diagram with data access\nAuthor: Vũ Hùng Phi - 524K0008
+
+actor "Kitchen Staff" as K
+box "view" #EFF6FF
+  boundary OrderPreparationView as V
+end box
+box "controller" #F0FDF4
+  control OrderPreparationController as C
+end box
+box "domain" #FFFBEB
+  entity Order as D
+end box
+box "dataaccess" #F5F3FF
+  participant UnitOfWork as U
+  participant OrderRepository as OR
+  participant StockIssueRepository as SR
+  participant HubRepository as HR
+end box
+database "SaigonBite DB" as DB
+
+== Open the active preparation board ==
+K -> V : open **Active preparation**
+V -> C : get_queue(staff_id)
+activate C
+C -> OR : find_by_hub_and_status(hub_id, ['Accepted','Preparing'])
+OR -> DB : SELECT o.*, ... FROM orders o ... WHERE o.hub_id = ?\nAND o.status IN ('Accepted','Preparing') ORDER BY o.placed_at
+C -> SR : find_open(hub_id)
+SR -> DB : SELECT si.*, oi.order_id, oi.item_name_at_order FROM stock_issues si\nJOIN order_items oi JOIN orders o JOIN kitchen_staff ks\nWHERE si.review_status = 'Open' AND o.hub_id = ?
+C --> V : columns Accepted / Preparing, paused orders marked
+deactivate C
+
+== Start preparing ==
+K -> V : press **Start preparing**
+V -> C : start_preparation(staff_id, order_id)
+activate C
+C -> U : begin()
+U -> DB : BEGIN
+C -> OR : find_by_id(order_id)
+OR -> DB : SELECT ... FROM orders WHERE order_id = ?
+C -> SR : has_open_issue(order_id)
+SR -> DB : SELECT 1 FROM stock_issues si JOIN order_items oi\nWHERE oi.order_id = ? AND si.review_status = 'Open'
+C -> D : order.start_preparation(now, has_open_issue)
+note right of D : Accepted -> Preparing\nblocked while a stock issue is open (A-04)
+C -> OR : save_progress(conn, order)
+OR -> DB : UPDATE orders SET status = 'Preparing',\npreparation_started_at = ? WHERE order_id = ?
+C -> U : commit()
+U -> DB : COMMIT
+C --> V : "Order ... is now Preparing."
+deactivate C
+
+== Mark ready for pickup ==
+K -> V : press **Mark ready for pickup**
+V -> C : mark_ready(staff_id, order_id)
+activate C
+C -> U : begin()
+U -> DB : BEGIN
+C -> OR : find_by_id(order_id)
+OR -> DB : SELECT ... FROM orders WHERE order_id = ?
+C -> SR : has_open_issue(order_id)
+SR -> DB : SELECT 1 FROM stock_issues ... WHERE review_status = 'Open'
+alt open stock issue
+  C -> D : order.mark_ready(now, True)
+  D --> C : DomainError "paused until the office resolves the issue"
+  C -> U : rollback()
+  U -> DB : ROLLBACK
+else no open issue
+  C -> D : order.mark_ready(now, False)
+  note right of D : Preparing -> Ready
+  C -> OR : save_progress(conn, order)
+  OR -> DB : UPDATE orders SET status = 'Ready', ready_at = ? WHERE order_id = ?
+  C -> HR : find_by_id(hub_id)
+  HR -> DB : SELECT h.*, active_workload FROM hubs h WHERE h.hub_id = ?
+  note right of HR : workload drops by 1, so the hub\nreopens when below capacity (FR-13)
+  C -> U : commit()
+  U -> DB : COMMIT
+  C --> V : "Ready for pickup. Hub workload x/y."
+end
+deactivate C
+V --> K : board refreshed
+@enduml

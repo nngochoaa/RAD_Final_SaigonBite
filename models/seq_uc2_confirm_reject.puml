@@ -1,0 +1,81 @@
+@startuml seq_uc2_confirm_reject
+!include seq_style.iuml
+title 4.3.2 UC2 Confirm or Reject an Incoming Order - sequence diagram with data access\nAuthor: Vũ Hùng Phi - 524K0008
+
+actor "Kitchen Staff" as K
+box "view" #EFF6FF
+  boundary IncomingOrderView as V
+end box
+box "controller" #F0FDF4
+  control IncomingOrderController as C
+end box
+box "domain" #FFFBEB
+  entity Order as D
+end box
+box "dataaccess" #F5F3FF
+  participant UnitOfWork as U
+  participant KitchenStaffRepository as KR
+  participant HubRepository as HR
+  participant OrderRepository as OR
+  participant PaymentRepository as PR
+end box
+database "SaigonBite DB" as DB
+
+== Open the decision queue ==
+K -> V : open **Incoming orders**
+V -> C : get_queue(staff_id, selected_id)
+activate C
+C -> KR : find_by_id(staff_id)
+KR -> DB : SELECT * FROM kitchen_staff WHERE staff_id = ?
+C -> HR : find_by_id(hub_id)
+HR -> DB : SELECT h.*, active_workload FROM hubs h WHERE h.hub_id = ?
+C -> OR : find_by_hub_and_status(hub_id, ['Pending'])
+OR -> DB : SELECT o.*, c.full_name, p.method, p.status FROM orders o\nJOIN customers c JOIN hubs h LEFT JOIN payments p\nWHERE o.hub_id = ? AND o.status IN ('Pending') ORDER BY o.placed_at
+C -> OR : find_items(order_ids)
+OR -> DB : SELECT oi.*, hmi.availability FROM order_items oi\nLEFT JOIN hub_menu_items hmi ... WHERE oi.order_id IN (...)
+C -> C : checks: unavailable items, distance <= max km,\nslots left = capacity_limit - active_workload (FR-11)
+C --> V : queue + selected order + readiness checks
+deactivate C
+V --> K : oldest order first with item checklist and quick readiness
+
+alt Kitchen staff accepts
+  K -> V : press **Accept order**
+  V -> C : accept(staff_id, order_id)
+  activate C
+  C -> U : begin()
+  U -> DB : BEGIN
+  C -> OR : find_by_id(order_id)  [load_order_for_staff]
+  OR -> DB : SELECT order_id, status, hub_id, ... FROM orders WHERE order_id = ?
+  C -> D : Order(**row).accept(now)
+  note right of D : Pending -> Accepted\nraises if the order is no longer Pending
+  C -> OR : save_progress(conn, order)
+  OR -> DB : UPDATE orders SET status = 'Accepted', accepted_at = ?\nWHERE order_id = ?
+  C -> U : commit()
+  U -> DB : COMMIT
+  C --> V : "Order ... accepted."
+  deactivate C
+else Kitchen staff rejects with a reason
+  K -> V : enter reason, press **Reject order**
+  V -> C : reject(staff_id, order_id, reason)
+  activate C
+  C -> U : begin()
+  U -> DB : BEGIN
+  C -> OR : find_by_id(order_id)
+  OR -> DB : SELECT ... FROM orders WHERE order_id = ?
+  C -> D : order.reject(reason)
+  note right of D : reason is mandatory (FR-12)\nPending -> Rejected
+  C -> OR : save_progress(conn, order)
+  OR -> DB : UPDATE orders SET status = 'Rejected', rejection_reason = ?\nWHERE order_id = ?
+  C -> PR : find_by_order(order_id)
+  PR -> DB : SELECT * FROM payments WHERE order_id = ?
+  opt paid online (FR-30, A-11)
+    C -> PR : mark_refunded(conn, payment_id, amount_due, now)
+    PR -> DB : UPDATE payments SET status = 'Refunded', refunded_amount = ?,\nrefunded_at = ? WHERE payment_id = ?
+  end
+  C -> U : commit()
+  U -> DB : COMMIT
+  C --> V : "Order ... rejected (refunded)."
+  deactivate C
+end
+V --> K : queue refreshed, notice shown
+@enduml
