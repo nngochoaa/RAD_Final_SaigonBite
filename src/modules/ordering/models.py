@@ -134,6 +134,23 @@ class Payment:
     refunded_amount: float = 0.0
     refunded_at: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        self.method, self.status = PaymentMethod(self.method), PaymentStatus(self.status)
+        self.office_review_required = bool(self.office_review_required)
+
+    def record_cod_collection(self, amount: float, shipper_id: str, now: str, reason: str = "") -> None:
+        """FR-19, FR-20, A-06: the shipper records the cash taken; a difference needs a reason and goes to office review."""
+        if self.method != PaymentMethod.COD:
+            return  # paid online: nothing to collect
+        if amount < 0:
+            raise DomainError("The amount collected cannot be negative.")
+        if amount != self.amount_due:
+            if not reason.strip():
+                raise DomainError(f"Collected {amount:,.0f} VND but {self.amount_due:,.0f} VND is due: enter the reason.")
+            self.discrepancy_reason, self.office_review_required = reason.strip(), True
+        self.status, self.amount_collected = PaymentStatus.PAID, amount
+        self.collected_by_shipper_id, self.collected_at, self.paid_at = shipper_id, now, now
+
 
 @dataclass
 class Order:
@@ -188,6 +205,16 @@ class Order:
         self._ensure_not_paused(preparation_paused)
         self._transition_to(OrderStatus.READY)
         self.ready_at = now
+
+    def start_delivery(self) -> None:
+        self._transition_to(OrderStatus.IN_DELIVERY)  # FR-17
+
+    def mark_delivered(self, now: str) -> None:
+        self._transition_to(OrderStatus.DELIVERED)  # FR-18
+        self.delivered_at = now
+
+    def mark_failed(self) -> None:
+        self._transition_to(OrderStatus.FAILED)  # FR-21
 
     def _ensure_not_paused(self, preparation_paused: bool) -> None:
         if preparation_paused:  # A-04: an open stock issue pauses preparation until office review
