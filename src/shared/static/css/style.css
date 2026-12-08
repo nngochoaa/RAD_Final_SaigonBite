@@ -514,6 +514,9 @@ body.app main { max-width: 1240px; width: 100%; }
 .timeline span { display: inline-flex; align-items: center; gap: 4px; }
 .timeline strong { color: var(--color-text); font-weight: 600; }
 .delivery-card .notice { margin: 0; font-size: 0.88rem; }
+.delivery-card form .form-row { margin-bottom: var(--space-3); }
+.delivery-card details summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--color-danger); }
+.delivery-card details[open] summary { margin-bottom: var(--space-2); }
 
 .bar-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
 .bar-list li { display: grid; grid-template-columns: 110px minmax(0, 1fr) 40px; align-items: center; gap: var(--space-3); font-size: 0.9rem; }
