@@ -92,13 +92,14 @@ class OrderRepository:
             insert_row(conn, "order_items", item)
 
     def save_progress(self, conn: sqlite3.Connection, order) -> None:
-        """Persist the fields UC2/UC3 change on an Order entity."""
+        """Persist the fields UC2, UC3 and UC4 change on an Order entity."""
         conn.execute(
             """
-            UPDATE orders SET status = ?, accepted_at = ?, preparation_started_at = ?, ready_at = ?, rejection_reason = ?
+            UPDATE orders SET status = ?, accepted_at = ?, preparation_started_at = ?, ready_at = ?, delivered_at = ?,
+                              rejection_reason = ?
             WHERE order_id = ?
             """,
-            (order.status.value, order.accepted_at, order.preparation_started_at, order.ready_at,
+            (order.status.value, order.accepted_at, order.preparation_started_at, order.ready_at, order.delivered_at,
              order.rejection_reason, order.order_id),
         )
 
@@ -141,6 +142,18 @@ class PaymentRepository:
 
     def insert(self, conn: sqlite3.Connection, payment: Dict) -> None:
         insert_row(conn, "payments", payment)
+
+    def save_collection(self, conn: sqlite3.Connection, payment) -> None:
+        """UC4: persist the COD cash a shipper recorded (FR-19, FR-20)."""
+        conn.execute(
+            """
+            UPDATE payments SET status = ?, amount_collected = ?, collected_by_shipper_id = ?, collected_at = ?, paid_at = ?,
+                                discrepancy_reason = ?, office_review_required = ?
+            WHERE payment_id = ?
+            """,
+            (payment.status.value, payment.amount_collected, payment.collected_by_shipper_id, payment.collected_at,
+             payment.paid_at, payment.discrepancy_reason, int(payment.office_review_required), payment.payment_id),
+        )
 
     def mark_refunded(self, conn: sqlite3.Connection, payment_id: str, amount: float, now: str) -> None:
         conn.execute(
