@@ -1,0 +1,211 @@
+@startuml
+title SaigonBite OFDH - Domain Class Model\nUC1-UC6 | Team F04
+
+top to bottom direction
+hide methods
+hide circle
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam classAttributeIconSize 0
+skinparam nodesep 85
+skinparam ranksep 47
+skinparam linetype polyline
+skinparam class {
+    BackgroundColor white
+    BorderColor #334155
+    FontColor #0F172A
+    HeaderBackgroundColor #EAF0F6
+}
+skinparam ArrowColor #475569
+skinparam note {
+    BackgroundColor #FFFBEA
+    BorderColor #A89465
+}
+
+abstract class Customer {
+    customerId
+    fullName
+    preferredLanguage
+}
+
+class LocalCustomer {
+    vietnamesePhoneNumber
+}
+
+class ForeignTourist {
+    passportNumber
+    passportCountry
+    email
+}
+
+class Hub {
+    hubId
+    name
+    address
+    capacityLimit
+    maxDeliveryDistanceKm
+    /activeWorkload
+    /acceptingOrders
+}
+
+class KitchenStaff {
+    staffId
+    fullName
+}
+
+class Brand {
+    brandId
+    name
+    isArchived
+}
+
+class MenuItem {
+    menuItemId
+    name
+    description
+    basePrice
+    isArchived
+}
+
+class HubMenuItem {
+    availability
+    updatedAt
+}
+
+class Order #EAF3FF {
+    orderId
+    status
+    placedAt
+    deliveryAddress
+    deliveryContact
+    distanceKm
+    itemSubtotal
+    deliveryFee
+    surcharge
+    voucherDiscount
+    /totalAmount
+    /netSalesRevenue
+    acceptedAt
+    preparationStartedAt
+    readyAt
+    rejectionReason
+    /preparationPaused
+}
+
+class OrderItem {
+    orderItemId
+    itemNameAtOrder
+    quantity
+    unitPriceAtOrder
+    allocatedDiscount
+    /lineTotal
+}
+
+class Voucher {
+    code
+    discountType
+    discountValue
+    validFrom
+    validUntil
+    minItemSubtotal
+    totalUsageLimit
+    perCustomerLimit
+    isActive
+}
+
+class Payment {
+    paymentId
+    method
+    status
+    amountDue
+    amountCollected
+    paidAt
+    collectedAt
+    discrepancyReason
+    officeReviewRequired
+}
+
+class Shipper {
+    shipperId
+    fullName
+    phoneNumber
+}
+
+class Delivery {
+    deliveryId
+    status
+    pickedUpAt
+    deliveredAt
+    failedAt
+    failureReason
+    contactAttempts
+    officeReviewRequired
+}
+
+class StockIssue {
+    issueId
+    reason
+    reportedAt
+    reviewStatus
+}
+
+class ItemRefund {
+    refundId
+    amount
+    recordedAt
+    reason
+}
+
+' Customer specialization
+LocalCustomer -down-|> Customer
+ForeignTourist -down-|> Customer
+Customer "1" -down- "0..*" Order : places
+
+' Hub-specific catalogue and workload
+Hub "1" -left- "0..*" Order : receives
+Hub "1" -down- "0..*" KitchenStaff : assigns
+Brand "1" -down- "0..*" MenuItem : owns
+Hub "0..*" -right- "0..*" MenuItem : offers
+HubMenuItem .. (Hub, MenuItem)
+
+' Historical order details
+Order "1" *-down- "1..*" OrderItem : contains
+MenuItem "1" -down- "0..*" OrderItem : ordered item
+
+' Voucher eligibility and use
+Voucher "0..1" -down- "0..*" Order : applied to
+Voucher "0..*" -down- "0..*" Hub : eligible hubs
+Voucher "0..*" -right- "0..*" Brand : eligible brands
+
+' Payment and delivery records
+Order "1" -left- "1" Payment : has
+Order "1" -down- "0..1" Delivery : fulfilled by
+Shipper "1" -right- "0..*" Delivery : handles
+Shipper "0..1" -up- "0..*" Payment : collects COD
+
+' Stock exceptions and recorded item refunds
+OrderItem "1" -right- "0..*" StockIssue : affected by
+KitchenStaff "1" -down- "0..*" StockIssue : reports
+OrderItem "1" -down- "0..*" ItemRefund : receives
+
+legend bottom center
+  / indicates a derived attribute. Multiplicities describe each association end.
+  Customer specialization is complete and disjoint (LocalCustomer or ForeignTourist).
+  HubMenuItem is the association class of Hub and MenuItem, one record per pair.
+  Each OrderItem must refer to a MenuItem offered at its Order's hub.
+  activeWorkload counts Accepted and Preparing orders, including paused orders.
+  acceptingOrders = activeWorkload < capacityLimit.
+  preparationPaused holds while the order has an unresolved StockIssue.
+  lineTotal = quantity * unitPriceAtOrder - allocatedDiscount.
+  itemSubtotal = sum(quantity * unitPriceAtOrder), voucherDiscount = sum(allocatedDiscount).
+  totalAmount = itemSubtotal + deliveryFee + surcharge - voucherDiscount.
+  Payment.amountDue = Order.totalAmount. COD becomes Paid after a matching collection.
+  Empty eligible-hub or eligible-brand sets mean no restriction for that dimension.
+  netSalesRevenue = sum(lineTotal) - recorded item refunds for Delivered + Paid orders, otherwise 0.
+  Reporting uses delivery date in Vietnam time. Delivery fees and surcharges are excluded.
+  An Order has one current Payment record and at most one Delivery in this model.
+endlegend
+
+@enduml
