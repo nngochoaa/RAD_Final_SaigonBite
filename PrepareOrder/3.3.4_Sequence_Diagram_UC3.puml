@@ -1,0 +1,155 @@
+@startuml UC3_Sequence_Diagram
+title UC3 - 3.3.4 Multilayer Sequence Diagram\nPrepare an Order and Mark It Ready | 524K0008
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam roundCorner 4
+skinparam sequenceMessageAlign left
+skinparam sequence {
+  ParticipantBackgroundColor #E8EEF6
+  ParticipantBorderColor #3E4A5C
+  ActorBorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  LifeLineBorderColor #8A96A8
+  GroupBorderColor #3E4A5C
+  GroupHeaderFontColor #1F3864
+  DividerBackgroundColor #DCE6F2
+}
+autonumber
+
+actor "Kitchen Staff" as Actor
+boundary ":OrderPreparationView" as View
+control ":OrderPreparationController" as Ctrl
+entity "staff:KitchenStaff" as Staff
+entity "hub:Hub" as Hub
+entity "order:Order" as Order
+entity "item:OrderItem" as Item
+entity "issue:StockIssue" as Issue
+entity "hmi:HubMenuItem" as HMI
+participant ":UnitOfWork" as TX
+participant ":HubRepository" as HubRepo
+participant ":OrderRepository" as OrderRepo
+participant ":HubMenuItemRepository" as HmiRepo
+participant ":StockIssueRepository" as IssueRepo
+participant ":OrderNotificationGateway" as Notify
+participant ":ShipperDispatchGateway" as ShipGW
+participant ":OfficeReviewGateway" as OfficeGW
+participant ":HubOrderingGateway" as HubOrd
+
+note over TX, OrderRepo
+  "x = op()" shows the value returned by op().
+  Each status change or stock report runs in
+  one transaction (begin ... commit / rollback).
+end note
+
+== 1. Open the active preparation queue (US-05) ==
+Actor -> View : openQueue(hubId)
+View -> Ctrl : openActiveOrdersQueue(staff, hubId)
+Ctrl -> Ctrl : requireAssignedHub(staff, hubId)
+Ctrl -> Staff : assignedHubId = getAssignedHubId()
+Ctrl -> HubRepo : hub = findById(hubId)
+Ctrl -> OrderRepo : activeOrders = findActiveByHub(hubId)
+loop for each order in activeOrders
+  Ctrl -> Ctrl : buildOrderDetails(order)
+end
+Ctrl -> Hub : activeWorkload = getActiveWorkload()
+Ctrl --> View : queue: ActiveOrderQueue
+alt queue is empty (1.1)
+  View --> Actor : displayEmptyQueue()
+else Accepted or Preparing orders exist
+  View --> Actor : displayActiveOrders(orderList, activeWorkload)
+end
+
+== 2. Select an order ==
+Actor -> View : selectOrder(orderId)
+View -> Ctrl : selectOrder(staff, orderId)
+Ctrl -> OrderRepo : order = findById(orderId)
+group buildOrderDetails(order)
+  Ctrl -> Order : items = getItems()
+  loop for each item in items
+    Ctrl -> Item : issues = getStockIssues()
+    Ctrl -> Issue : open = isOpen()
+  end
+  Ctrl -> Order : paused = isPreparationPaused()
+end
+Ctrl --> View : details: PreparationOrderDetails
+View --> Actor : displayOrderDetails(orderDetails)
+
+== 3. Start preparation: Accepted -> Preparing (FR-14, US-05) ==
+opt Kitchen Staff selects Start Preparation for an Accepted order
+  Actor -> View : startPreparation()
+  View -> Ctrl : startPreparation(staff, orderId)
+  Ctrl -> TX : begin()
+  Ctrl -> OrderRepo : order = findByIdForUpdate(orderId)
+  Ctrl -> Order : valid = canTransitionTo(Preparing)
+  Ctrl -> Order : paused = isPreparationPaused()
+  alt valid = false or paused = true (2.1)
+    Ctrl -> TX : rollback()
+    Ctrl --> View : result(INVALID_STATE_TRANSITION)
+    View --> Actor : invalidStateError()
+  else valid transition
+    Ctrl -> Order : startPreparation()
+    note right of Order : status = Preparing;\npreparationStartedAt = now
+    Ctrl -> OrderRepo : save(order)
+    Ctrl -> TX : commit()
+    Ctrl ->> Notify : updateTracking(order.getCustomerId(), orderId, Preparing)
+    Ctrl --> View : result(PREPARATION_STARTED, Preparing)
+    View --> Actor : confirmPreparationStarted(orderId)
+  end
+end
+
+== 4. Mark Ready or report a stockout (FR-13, FR-14, FR-15, FR-16) ==
+alt Kitchen Staff marks a Preparing order Ready (US-06)
+  Actor -> View : markReady()
+  View -> Ctrl : markOrderReady(staff, orderId)
+  Ctrl -> TX : begin()
+  Ctrl -> HubRepo : hub = findByIdForUpdate(hubId)
+  Ctrl -> OrderRepo : order = findByIdForUpdate(orderId)
+  Ctrl -> Order : valid = canTransitionTo(Ready)
+  Ctrl -> Order : paused = isPreparationPaused()
+  alt valid = false or paused = true (2.1)
+    Ctrl -> TX : rollback()
+    Ctrl --> View : result(INVALID_STATE_TRANSITION)
+    View --> Actor : invalidStateError()
+  else valid transition
+    Ctrl -> Hub : wasAccepting = isAcceptingOrders()
+    Ctrl -> Order : markReady()
+    note right of Order : status = Ready;\nreadyAt = now
+    Ctrl -> OrderRepo : save(order)
+    Ctrl -> TX : commit()
+    Ctrl -> Hub : updatedWorkload = getActiveWorkload(),\nhubAcceptingOrders = isAcceptingOrders()
+    Ctrl ->> Notify : updateTracking(order.getCustomerId(), orderId, Ready)
+    Ctrl ->> ShipGW : notifyOrderReadyForPickup(hubId, orderId)
+    opt wasAccepting = false and hubAcceptingOrders = true (workload below limit, FR-13)
+      Ctrl ->> HubOrd : publishAcceptingOrders(hubId)
+    end
+    Ctrl --> View : result(ORDER_READY, Ready, updatedWorkload, hubAcceptingOrders)
+    View --> Actor : confirmOrderReady(orderId, updatedWorkload, hubAcceptingOrders)
+  end
+else Kitchen Staff reports a stockout for an Accepted or Preparing order (3.1)
+  Actor -> View : reportStockIssue(itemId, reason)
+  View -> Ctrl : flagOrderForReview(staff, orderId, itemId, reason)
+  Ctrl -> TX : begin()
+  Ctrl -> OrderRepo : order = findByIdForUpdate(orderId)
+  Ctrl -> Order : status = getStatus()
+  alt status is not Accepted or Preparing
+    Ctrl -> TX : rollback()
+    Ctrl --> View : result(INVALID_STATE_TRANSITION)
+    View --> Actor : invalidStateError()
+  else Accepted or Preparing
+    Ctrl -> Order : item = getItem(itemId)
+    Ctrl -> Staff : issue = reportStockIssue(item, reason)
+    note right of Staff : creates StockIssue (Open)\nlinked to the item; order is\nnow paused for office review
+    Ctrl -> IssueRepo : save(issue)
+    Ctrl -> Item : menuItem = getMenuItem()
+    Ctrl -> HmiRepo : hmi = findByHubAndItem(hubId, menuItem.getMenuItemId())
+    Ctrl -> HMI : markUnavailable()
+    Ctrl -> HmiRepo : save(hmi)
+    Ctrl -> TX : commit()
+    Ctrl ->> OfficeGW : notifyOrderFlaggedForReview(orderId, itemId, reason)
+    Ctrl --> View : result(ORDER_FLAGGED)
+    View --> Actor : confirmOrderFlagged(orderId)
+  end
+end
+@enduml
