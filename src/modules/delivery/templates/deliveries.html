@@ -1,16 +1,43 @@
 {% extends "shared/base.html" %}
-{% from "shared/macros.html" import table, status_badge %}
+{% from "shared/macros.html" import status_badge %}
 {% set title = "Deliveries" %}
 {% set active_path = "/deliveries" %}
 {% block content %}
-<div class="page-head"><h1>Deliveries</h1></div>
-<div class="card">
-  {% call table(["Delivery", "Order", "Shipper", "Delivery status", "Order status", "#Attempts", "Failure reason"], empty="No deliveries yet.") %}
-  {% for d in data.deliveries %}
-  <tr><td><strong>{{ d.delivery_id }}</strong></td><td>{{ d.order_id }}</td><td>{{ d.shipper_name }}</td>
-    <td>{{ status_badge(d.status) }}</td><td>{{ status_badge(d.order_status) }}</td>
-    <td class="num">{{ d.contact_attempts }}</td><td class="muted">{{ d.failure_reason or "—" }}</td></tr>
-  {% endfor %}
-  {% endcall %}
+{% set counts = {} %}
+{% for d in data.deliveries %}{% set _ = counts.update({d.status: counts.get(d.status, 0) + 1}) %}{% endfor %}
+<div class="page-head"><h1>Deliveries</h1><p>Orders handed to shippers, from pickup at the hub to the customer's door</p></div>
+<div class="stats">
+  <div class="stat info"><div class="stat-label">Assigned</div><div class="stat-value">{{ counts.get("Assigned", 0) }}</div><div class="stat-note">waiting for pickup</div></div>
+  <div class="stat info"><div class="stat-label">In delivery</div><div class="stat-value">{{ counts.get("InDelivery", 0) }}</div><div class="stat-note">on the road</div></div>
+  <div class="stat ok"><div class="stat-label">Delivered</div><div class="stat-value">{{ counts.get("Delivered", 0) }}</div><div class="stat-note">handed to customer</div></div>
+  <div class="stat danger"><div class="stat-label">Failed</div><div class="stat-value">{{ counts.get("Failed", 0) }}</div><div class="stat-note">sent to office review</div></div>
 </div>
+<div class="notice warn" role="status">Confirm pickup, confirm delivery and report failed delivery (UC4) arrive in Iteration 4. The buttons below show where they will be.</div>
+{% if data.deliveries %}
+<ul class="delivery-list">
+{% for d in data.deliveries %}
+  <li class="delivery-card {{ d.status|lower }}">
+    <div class="delivery-card-head">
+      <div><h3>{{ d.order_id }}</h3><p class="muted">{{ d.shipper_name }} · {{ d.delivery_id }}</p></div>
+      {{ status_badge(d.status) }}
+    </div>
+    <dl class="route">
+      <div><dt>Pickup</dt><dd>{{ d.hub_name }}</dd></div>
+      <div><dt>Drop-off</dt><dd>{{ d.delivery_address }}<br><span class="muted">{{ d.delivery_contact }}</span></dd></div>
+      <div><dt>Collect</dt><dd>{% if d.payment_method == "COD" %}<strong>{{ d.total_amount|vnd }}</strong> cash ({{ d.payment_status }}){% else %}Nothing: paid online{% endif %}</dd></div>
+    </dl>
+    <div class="timeline">
+      {% if d.picked_up_at %}<span>Picked up <strong>{{ d.picked_up_at[11:16] }}</strong></span>{% endif %}
+      {% if d.delivered_at %}<span>· Delivered <strong>{{ d.delivered_at[11:16] }}</strong></span>{% endif %}
+      {% if d.failed_at %}<span>· Failed <strong>{{ d.failed_at[11:16] }}</strong> after {{ d.contact_attempts }} calls</span>{% endif %}
+    </div>
+    {% if d.failure_reason %}<p class="notice error">{{ d.failure_reason }}</p>{% endif %}
+    {% if d.status == "Assigned" %}<button class="btn block" type="button" disabled>Confirm pickup</button>
+    {% elif d.status == "InDelivery" %}<div class="actions"><button class="btn" type="button" disabled>Confirm delivery</button><button class="btn danger" type="button" disabled>Report failed delivery</button></div>{% endif %}
+  </li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="empty">No deliveries yet.</p>
+{% endif %}
 {% endblock %}

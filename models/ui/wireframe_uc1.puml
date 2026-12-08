@@ -1,0 +1,43 @@
+@startsalt
+scale 1.5
+{+
+{ <b>SaigonBite | . | <b>Order food | . | . | Ordering as Nguyen Minh Anh }
+{
+{+
+[Order food]
+.
+.
+.
+.
+.
+.
+Nguyen Minh Anh
+[Sign out]
+} | {
+{+ Hub | ^SaigonBite District 1 Central Hub^ | [Show menu] }
+{+
+<b>Menu at District 1 Central Hub
+{# <b>Dish | <b>Price | <b>Quantity
+Banh Mi Thap Cam (Banh Mi Huynh Hoa) | 65,000 VND | "2  "
+Bun Bo Hue Gio Heo (Bun Bo Hue Co Ba) | 82,000 VND | "1  "
+Pho Ga Ta (Pho Thin 13 Lo Duc) | 75,000 VND | "   " }
+<b>Delivery & payment
+Saved address | ^68 Nguyen Hue, District 1^
+Or deliver somewhere new | "House number, street, ward      "
+Contact for the shipper | "0901234567        "
+Payment method | ^Cash on delivery^
+Voucher code | "SAIGON10  "
+[Review price] | [Confirm order - 202,800 VND]
+} } | {+
+<b>Price
+Item subtotal | 212,000
+Delivery fee (0.44 km) | 12,000
+Voucher SAIGON10 | -21,200
+<b>Total | <b>202,800
+..
+<b>Vouchers
+PHO15 15% off
+SAIGON10 10% off
+} }
+}
+@endsalt

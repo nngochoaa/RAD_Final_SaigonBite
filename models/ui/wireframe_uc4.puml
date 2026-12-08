@@ -1,0 +1,38 @@
+@startsalt
+scale 1.5
+{+
+{ <b>SaigonBite | . | <b>Deliveries | . | Orders handed to shippers }
+{
+{+
+[Deliveries]
+.
+.
+.
+.
+.
+Nguyen Huu Phuoc
+[Sign out]
+} | {
+{ {+ Assigned
+<b>1 } | {+ In delivery
+<b>1 } | {+ Delivered
+<b>3 } | {+ Failed
+<b>1 } }
+{
+{+ <b>ord-006 | (Assigned)
+Dang Hoang Nam - del-006 | .
+Pickup | SaigonBite District 3 Hub
+Drop-off | 210 Vo Van Tan, District 3 - 0909876543
+Collect | 162,000 VND cash
+[Confirm pickup] | .
+} | {+ <b>ord-007 | (InDelivery)
+Nguyen Huu Phuoc - del-007 | .
+Pickup | SaigonBite District 1 Central Hub
+Drop-off | 141 Nguyen Hue (Rex Hotel)
+Collect | nothing, paid online
+Picked up 10:22 | .
+[Confirm delivery] | [Report failed delivery]
+} }
+} }
+}
+@endsalt

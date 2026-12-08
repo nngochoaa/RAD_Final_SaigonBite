@@ -1,0 +1,15 @@
+@startsalt
+!option handwritten true
+scale 1.6
+{+
+  <b>UC2 Confirm or Reject - sketch (Vũ Hùng Phi 524K0008)
+  ==
+  {+ <i>hub load: 2 / 10 orders, capacity bar }
+  { {+ <i>queue (oldest first)
+  [ order card ]
+  [ order card ] } | {+ <i>order details: customer, payment, address
+  <i>item checklist  ok / sold out
+  <i>readiness: items / distance / capacity
+  "reason..." [Reject] [Accept] } }
+}
+@endsalt

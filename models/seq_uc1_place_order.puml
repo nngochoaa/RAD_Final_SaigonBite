@@ -1,0 +1,84 @@
+@startuml seq_uc1_place_order
+!include seq_style.iuml
+title 4.3.2 UC1 Place an Order - sequence diagram with data access\nAuthor: Đinh Ngọc Hoa - 524K0031
+
+actor Customer
+box "view" #EFF6FF
+  boundary PlaceOrderView as V
+end box
+box "controller" #F0FDF4
+  control PlaceOrderController as C
+end box
+box "domain" #FFFBEB
+  entity "Customer\nHub\nVoucher" as D
+end box
+box "dataaccess" #F5F3FF
+  participant UnitOfWork as U
+  participant CustomerRepository as CR
+  participant HubRepository as HR
+  participant HubMenuItemRepository as HMR
+  participant VoucherRepository as VR
+  participant OrderRepository as OR
+  participant PaymentRepository as PR
+end box
+database "SaigonBite DB" as DB
+
+Customer -> V : review cart and press **Confirm order**
+V -> C : place_order(form)
+activate C
+C -> U : begin()
+U -> DB : BEGIN (one write transaction)
+
+group quote(form, conn): re-price inside the transaction
+  C -> CR : find_by_id(customer_id)
+  CR -> DB : SELECT c.*, lc.phone_number FROM customers c\nLEFT JOIN local_customers lc ... WHERE c.customer_id = ?
+  C -> HR : find_by_id(hub_id)
+  HR -> DB : SELECT h.*, (SELECT COUNT(*) FROM orders\nWHERE status IN ('Accepted','Preparing')) AS active_workload\nFROM hubs h WHERE h.hub_id = ?
+  C -> HMR : find_orderable_for_hub(hub_id)
+  HMR -> DB : SELECT ... FROM hub_menu_items hmi JOIN menu_items m JOIN brands b\nWHERE hmi.hub_id = ? AND hmi.availability = 'Available'\nAND m.is_archived = 0 AND b.is_archived = 0
+  alt an item in the cart is no longer orderable
+    C --> V : DomainError "An item ... is no longer available"
+  end
+  C -> CR : find_addresses(customer_id)
+  CR -> DB : SELECT * FROM delivery_addresses WHERE customer_id = ?
+  C -> D : customer.get_allowed_payment_methods()
+  C -> D : hub.estimate_road_distance_km(lat, lng)\nhub.calculate_delivery_fee(distance)
+  alt distance > max_delivery_distance_km (FR-07)
+    C --> V : DomainError "outside the delivery range"
+  end
+  opt voucher code entered
+    C -> VR : find_by_code(code)
+    VR -> DB : SELECT * FROM vouchers WHERE upper(code) = upper(?)
+    C -> VR : count_usages(voucher_id, customer_id)
+    VR -> DB : SELECT COUNT(*), SUM(customer_id = ?) FROM voucher_usages\nWHERE voucher_id = ?
+    C -> D : voucher.check_eligibility(now, hub, subtotal, used, used_by_customer)\nvoucher.calculate_discount(subtotal)
+  end
+end
+
+alt price differs from the price the customer reviewed
+  C -> U : rollback()
+  U -> DB : ROLLBACK
+  C --> V : DomainError "The price changed ..."
+else price confirmed
+  opt new delivery address typed in
+    C -> CR : add_address(conn, address)
+    CR -> DB : INSERT INTO delivery_addresses (...) VALUES (...)
+  end
+  C -> OR : insert(conn, order, items)
+  OR -> DB : INSERT INTO orders (..., status = 'Pending', placed_at, totals ...)
+  loop each cart line
+    OR -> DB : INSERT INTO order_items (item_name_at_order, unit_price_at_order,\nquantity, allocated_discount ...)  -- price snapshot (FR-24)
+  end
+  C -> PR : insert(conn, payment)
+  PR -> DB : INSERT INTO payments (method, status = 'Paid' | 'Unpaid', amount_due ...)
+  opt voucher applied
+    C -> VR : insert_usage(conn, usage)
+    VR -> DB : INSERT INTO voucher_usages (voucher_id, customer_id, order_id, used_at)
+  end
+  C -> U : commit()
+  U -> DB : COMMIT
+  C --> V : order_id
+  deactivate C
+  V --> Customer : confirmation page: order is Pending at the hub
+end
+@enduml
