@@ -1,0 +1,16 @@
+@startsalt
+!option handwritten true
+scale 1.6
+{+
+  <b>UC4 Deliver an Order - sketch (Đinh Ngọc Hoa 524K0031)
+  ==
+  { [Assigned n] | [In delivery n] | [Delivered n] | [Failed n] }
+  { {+ <b>order card
+  <i>pickup hub
+  <i>drop-off address, phone
+  <i>collect cash?
+  [Confirm pickup] } | {+ <b>order card
+  <i>...
+  { [Confirm delivery] | [Failed] } } }
+}
+@endsalt

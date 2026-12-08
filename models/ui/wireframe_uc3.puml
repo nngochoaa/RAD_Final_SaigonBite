@@ -1,0 +1,36 @@
+@startsalt
+scale 1.5
+{+
+{ <b>SaigonBite | . | <b>REAL-TIME HUB LOAD  Active workload 2 / 10 | load bar 20% | (ACCEPTING ORDERS) }
+{
+{+
+[Incoming orders]
+[Kitchen]
+[Menu availability]
+.
+.
+.
+Le Van Hung
+[Sign out]
+} | {
+{/ Incoming orders (2) | <b>Active preparation (2) | Menu availability }
+<b>Active preparation queue | . | 2 active orders
+{
+{+ <b>Accepted - waiting to cook | 1
+{+ ord-003 | (Accepted)
+1x Com Tam Suon Bi Cha
+1x Tra Tac Mat Ong
+[Start preparing] }
+} | {+ <b>Preparing - cooking now | 2
+{+ ord-004 | (Preparing)
+Cooking for 12m | started at 10:55
+1x Pho Ga Ta
+[Mark ready for pickup] }
+{+ ord-005 | (Preparing)
+<b>Paused: Bun Bo Hue - beef shank depleted
+waiting for the office
+[Mark ready for pickup] (disabled) }
+} }
+} }
+}
+@endsalt

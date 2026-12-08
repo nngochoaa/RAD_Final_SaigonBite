@@ -1,0 +1,95 @@
+@startuml seq_uc4_deliver_order
+!include seq_style.iuml
+title 4.3.2 UC4 Deliver an Order - sequence diagram with data access\nAuthor: Đinh Ngọc Hoa - 524K0031 | Data access designed for Iteration 4 (tables already in schema.sql)
+
+actor Shipper
+box "view" #EFF6FF
+  boundary DeliverOrderView as V
+end box
+box "controller" #F0FDF4
+  control DeliverOrderController as C
+end box
+box "domain" #FFFBEB
+  entity "Order\nDelivery\nPayment" as D
+end box
+box "dataaccess" #F5F3FF
+  participant UnitOfWork as U
+  participant DeliveryRepository as DR
+  participant OrderRepository as OR
+  participant PaymentRepository as PR
+end box
+database "SaigonBite DB" as DB
+
+== View assigned ready orders ==
+Shipper -> V : open **My deliveries**
+V -> C : openAssignedReadyOrders(shipper_id)
+activate C
+C -> DR : findAssigned(shipper_id)
+DR -> DB : SELECT d.*, o.delivery_address, o.delivery_contact, h.name, p.method, p.amount_due\nFROM deliveries d JOIN orders o JOIN hubs h JOIN payments p\nWHERE d.shipper_id = ? AND o.status IN ('Ready','InDelivery')
+C --> V : AssignedOrdersQueueDTO
+deactivate C
+
+== Confirm pickup at the hub ==
+Shipper -> V : press **Confirm pickup**
+V -> C : confirmPickup(shipper_id, order_id)
+activate C
+C -> U : begin()
+U -> DB : BEGIN
+C -> OR : find_by_id(order_id)
+OR -> DB : SELECT ... FROM orders WHERE order_id = ?
+C -> DR : findByOrder(order_id)
+DR -> DB : SELECT * FROM deliveries WHERE order_id = ? AND shipper_id = ?
+C -> D : order.recordPickup(now); delivery.recordPickup(now)
+note right of D : Ready -> InDelivery (FR-17)
+C -> OR : save_progress(conn, order)
+OR -> DB : UPDATE orders SET status = 'InDelivery' WHERE order_id = ?
+C -> DR : save(conn, delivery)
+DR -> DB : UPDATE deliveries SET status = 'InDelivery', picked_up_at = ?\nWHERE delivery_id = ?
+C -> U : commit()
+U -> DB : COMMIT
+deactivate C
+
+== Hand over or report failure ==
+alt delivered
+  Shipper -> V : press **Confirm delivery** (+ cash collected for COD)
+  V -> C : confirmDelivery(shipper_id, order_id, amount_collected)
+  activate C
+  C -> U : begin()
+  U -> DB : BEGIN
+  C -> D : order.markDelivered(now); delivery.recordDelivery(now)
+  C -> OR : save_progress(conn, order)
+  OR -> DB : UPDATE orders SET status = 'Delivered', delivered_at = ? WHERE order_id = ?
+  C -> DR : save(conn, delivery)
+  DR -> DB : UPDATE deliveries SET status = 'Delivered', delivered_at = ? WHERE delivery_id = ?
+  opt COD order (FR-19, FR-20, A-06)
+    C -> PR : find_by_order(order_id)
+    PR -> DB : SELECT * FROM payments WHERE order_id = ?
+    C -> D : payment.recordCODCollection(amount_collected, shipper_id, now)
+    alt amount_collected = amount_due
+      C -> PR : save(conn, payment)
+      PR -> DB : UPDATE payments SET status = 'Paid', amount_collected = ?, collected_at = ?,\ncollected_by_shipper_id = ? WHERE payment_id = ?
+    else mismatch (reason required)
+      C -> PR : save(conn, payment)
+      PR -> DB : UPDATE payments SET amount_collected = ?, discrepancy_reason = ?,\noffice_review_required = 1 WHERE payment_id = ?
+    end
+  end
+  C -> U : commit()
+  U -> DB : COMMIT
+  deactivate C
+else delivery failed (FR-21, A-05)
+  Shipper -> V : **Report failed delivery** (reason, contact attempts)
+  V -> C : reportFailedDelivery(shipper_id, order_id, reason, attempts)
+  activate C
+  C -> U : begin()
+  U -> DB : BEGIN
+  C -> D : order.markFailed(); delivery.recordFailure(now, reason, attempts)
+  C -> OR : save_progress(conn, order)
+  OR -> DB : UPDATE orders SET status = 'Failed' WHERE order_id = ?
+  C -> DR : save(conn, delivery)
+  DR -> DB : UPDATE deliveries SET status = 'Failed', failed_at = ?, failure_reason = ?,\ncontact_attempts = ?, office_review_required = 1 WHERE delivery_id = ?
+  C -> U : commit()
+  U -> DB : COMMIT
+  deactivate C
+end
+V --> Shipper : outcome recorded, office notified when review is needed
+@enduml

@@ -1,0 +1,35 @@
+@startsalt
+scale 1.5
+{+
+{ <b>SaigonBite | . | <b>Catalogue | . | Brands, shared menu items and hub offers }
+{
+{+
+[Catalogue]
+.
+.
+.
+.
+.
+Tran Hoang Khai
+[Sign out]
+} | {
+{+ <b>Brands
+New brand name | "                         " | [Add brand]
+{# <b>Name | <b>Status | <b>Actions
+"Banh Mi Huynh Hoa " | Active | [Save] [Delete]
+"Bun Bo Hue Co Ba  " | Active | [Save] [Delete]
+Che Co 3 | Archived | . }
+}
+{+ <b>Menu items
+{ ^Choose brand^ | "Name        " | "Description        " | "Base price " | [Add item] }
+{# <b>Brand | <b>Name / description | <b>Base price | <b>On past orders | <b>Actions
+^Banh Mi Huynh Hoa^ | "Banh Mi Thap Cam  " | "65000 " | Yes | [Save] [Delete]
+^Com Tam Ba Ghien^ | "Com Tam Ga Nuong  " | "69000 " | No | [Save] [Delete] }
+<b>Offered at hubs
+{# <b>Menu item | <b>District 1 | <b>District 3 | <b>Binh Thanh
+Banh Mi Thap Cam | [X] | [X] | [ ]
+Com Tam Ga Nuong | [ ] | [X] | [X] }
+}
+} }
+}
+@endsalt

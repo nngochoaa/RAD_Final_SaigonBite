@@ -1,0 +1,17 @@
+@startsalt
+!option handwritten true
+scale 1.6
+{+
+  <b>UC1 Place an Order - sketch (Đinh Ngọc Hoa 524K0031)
+  ==
+  {+ [Hub v] | [Show menu] }
+  { {+ <i>menu: dish / price / qty
+  .
+  .
+  <i>address, contact
+  <i>payment COD / online, voucher } | {+ <i>price box
+  subtotal / fee / voucher
+  <b>TOTAL
+  [Confirm] } }
+}
+@endsalt

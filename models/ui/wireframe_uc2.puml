@@ -1,0 +1,39 @@
+@startsalt
+scale 1.5
+{+
+{ <b>SaigonBite | . | <b>REAL-TIME HUB LOAD  Active workload 2 / 10 | load bar 20% - 8 slots left | (ACCEPTING ORDERS) }
+{
+{+
+[Incoming orders 2]
+[Kitchen]
+[Menu availability]
+.
+.
+.
+Le Van Hung
+[Sign out]
+} | {
+{/ <b>Incoming orders (2) | Active preparation (2) | Menu availability }
+{
+{+ <b>Decision queue - oldest first
+{+ OLDEST | ord-001 | 3d 5h waiting
+Nguyen Minh Anh  VI | . | .
+1x Pho Tai, 1x Banh Mi | . | .
+COD - Unpaid | . | 150,000 VND }
+{+ ord-002 | 3d 5h waiting
+Emily Carter  EN | .
+Online - Paid | 179,000 VND }
+} | {+
+<b>ord-001 | . | (PENDING DECISION)
+{+ Customer: Nguyen Minh Anh | Payment: COD - Unpaid 150,000 }
+{+ Delivery: 68 Nguyen Hue, District 1 - 1.4 km of max 6.0 km | (Delivery eligible) }
+{# <b>Item checklist | <b>2 items
+1x Pho Tai Lan Dac Biet | Available
+1x Banh Mi Thap Cam | Available }
+{+ <b>Quick readiness
+Items available | Delivery eligible | Remaining capacity 8 }
+{ "Reason for rejecting (shown to the customer)  " | [Reject order] | [Accept order] }
+} }
+} }
+}
+@endsalt

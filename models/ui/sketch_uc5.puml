@@ -1,0 +1,15 @@
+@startsalt
+!option handwritten true
+scale 1.6
+{+
+  <b>UC5 Manage Brands & Menu Items - sketch (Trần Hoàng Khải 523V0003)
+  ==
+  {+ <b>Brands
+  "new brand    " [Add]
+  <i>list: name | status | Save Delete }
+  {+ <b>Menu items
+  <i>brand, name, description, price [Add]
+  <i>list: ... | Save Delete
+  <i>hub offers: tick hubs [Assign] }
+}
+@endsalt
