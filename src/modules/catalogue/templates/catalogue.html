@@ -45,7 +45,7 @@
     <div class="field"><label for="new-item-name">Name</label><input id="new-item-name" name="name" required></div>
     <div class="field grow"><label for="new-item-desc">Description</label><input id="new-item-desc" name="description"></div>
     <div class="field"><label for="new-item-price">Base price (VND)</label>
-      <input id="new-item-price" class="price-input" name="base_price" type="number" min="1" step="1000" required></div>
+      <input id="new-item-price" class="price-input" name="base_price" type="number" min="1000" step="1000" required></div>
     <button class="btn" type="submit">Add item</button>
   </form>
   {% call table(["Brand", "Name / description", "Base price", "On past orders", "Actions"]) %}
@@ -67,7 +67,7 @@
       <input form="{{ form_id }}" name="name" value="{{ m.name }}" required aria-label="Name of {{ m.name }}">
       <input form="{{ form_id }}" name="description" value="{{ m.description }}" aria-label="Description of {{ m.name }}">
     </td>
-    <td><input form="{{ form_id }}" class="price-input" name="base_price" type="number" min="1" step="1000" required
+    <td><input form="{{ form_id }}" class="price-input" name="base_price" type="number" min="1000" step="1000" required
                value="{{ "%.0f"|format(m.base_price) }}" aria-label="Base price of {{ m.name }}"></td>
     <td>{{ history }}</td>
     <td><div class="actions"><button class="btn small" form="{{ form_id }}" type="submit">Save</button>
