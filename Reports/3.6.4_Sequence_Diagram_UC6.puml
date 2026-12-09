@@ -1,0 +1,131 @@
+@startuml UC6_Sequence_Diagram
+title UC6 - 3.6.4 Multilayer Sequence Diagram\nProduce Management Reports | 523V0003
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam roundCorner 4
+skinparam sequenceMessageAlign left
+skinparam sequence {
+  ParticipantBackgroundColor #E8EEF6
+  ParticipantBorderColor #3E4A5C
+  ActorBorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  LifeLineBorderColor #8A96A8
+  GroupBorderColor #3E4A5C
+  GroupHeaderFontColor #1F3864
+  DividerBackgroundColor #DCE6F2
+}
+autonumber
+
+actor "Manager" as Actor
+boundary ":ManagementReportView" as View
+control ":ManagementReportController" as Ctrl
+entity "order:Order" as Order
+entity "item:OrderItem" as Item
+entity "hub:Hub" as Hub
+entity "delivery:Delivery" as Del
+participant ":OrderRepository" as OrderRepo
+participant ":HubRepository" as HubRepo
+participant ":DeliveryRepository" as DelRepo
+
+note over OrderRepo, DelRepo
+  "x = op()" shows the value returned by op().
+  UC6 is read-only: only query methods are
+  called and no record is saved or changed.
+end note
+
+== 1. Open Management Reports ==
+Actor -> View : openReports()
+View -> Ctrl : types = getReportTypes()
+View --> Actor : displayReportTypes(Sales, Hub Workload, Delivery Performance)
+
+loop first report or Manager wants another report
+  == 2. Select report type and period (2.2a, 2.2b) ==
+  loop first selection or report type missing
+    Actor -> View : selectReportType(reportType)
+    View -> Ctrl : parameters = getReportParameters(reportType)
+    alt parameters.valid = false (report type missing, 2.2a)
+      View --> Actor : reportTypeRequired()
+    else report type selected
+      View --> Actor : displayReportParameters(reportType)
+    end
+  end
+  opt reportType is Sales or Delivery Performance
+    loop first date entry or date range invalid
+      Actor -> View : setDateRange(startDate, endDate)
+      View -> Ctrl : result = validateDateRange(startDate, endDate)
+      opt result.valid = false (missing date or start > end, 2.2b)
+        View --> Actor : invalidDateRange()
+      end
+    end
+  end
+
+  == 3. Generate and review the report ==
+  loop first attempt or Manager retries after an error (3.1b)
+    Actor -> View : generateReport()
+    alt reportType = Sales (FR-24 to FR-27, A-09)
+      View -> Ctrl : generateSalesReport(startDate, endDate)
+      Ctrl -> OrderRepo : orders = findDeliveredBetween(startDate, endDate)
+      loop for each order in orders
+        Ctrl -> Order : counted = isDeliveredAndPaid()
+        opt counted = true
+          Ctrl -> Order : deliveryDate = getDeliveryDate(), items = getItems()
+          loop for each item in items
+            Ctrl -> Item : name = getItemName(), qty = getQuantity(),\nnet = getNetLineTotal()
+            note right of Item : net = line total - allocated discount\n- recorded ItemRefunds
+          end
+        end
+      end
+      Ctrl -> Ctrl : report = groupSalesByDateAndItem(countedOrders)
+      Ctrl --> View : report: SalesReport
+      alt report.status = RETRIEVAL_FAILED
+        View --> Actor : reportRetrievalError()
+      else report.status = CALCULATION_FAILED
+        View --> Actor : reportCalculationError()
+      else report.status = NO_DATA (3.1a)
+        View --> Actor : displayNoSalesData(dateRange, netSales = 0)
+      else report.status = OK
+        View --> Actor : displaySalesReport(dateRange, netSales, salesByDate, salesByItem)
+      end
+    else reportType = Hub Workload (FR-28, A-03)
+      View -> Ctrl : generateHubWorkloadReport()
+      Ctrl -> HubRepo : hubs = findAll()
+      loop for each hub in hubs
+        Ctrl -> Hub : name = getName(), workload = getActiveWorkload(),\ncapacity = getCapacityLimit()
+      end
+      Ctrl -> Ctrl : retrievedAt = now
+      Ctrl --> View : report: HubWorkloadReport
+      alt report.status = RETRIEVAL_FAILED
+        View --> Actor : reportRetrievalError()
+      else report.status = OK (a hub with no active orders shows 0)
+        View --> Actor : displayHubWorkloadReport(retrievedAt, hubWorkloads)
+      end
+    else reportType = Delivery Performance (FR-29)
+      View -> Ctrl : generateDeliveryPerformanceReport(startDate, endDate)
+      Ctrl -> DelRepo : deliveries = findOutcomesBetween(startDate, endDate)
+      loop for each delivery in deliveries
+        Ctrl -> Del : success = isSuccessful(), failed = isFailed()
+        opt success = true
+          Ctrl -> Del : valid = hasValidTimestamps()
+          opt valid = true
+            Ctrl -> Del : minutes = getDurationMinutes()
+          end
+        end
+      end
+      Ctrl -> Ctrl : averageMinutes = averageDuration(validDeliveries)
+      note right of Ctrl : invalid timestamps (3.4a) are excluded from\nthe average but kept in the success count;\nno valid durations -> averageMinutes = N/A
+      Ctrl --> View : report: DeliveryPerformanceReport
+      alt report.status = RETRIEVAL_FAILED
+        View --> Actor : reportRetrievalError()
+      else report.status = CALCULATION_FAILED
+        View --> Actor : reportCalculationError()
+      else report.status = NO_DATA (3.1a)
+        View --> Actor : displayNoDeliveryData(dateRange, successfulCount = 0,\nfailedCount = 0, averageMinutes = N/A)
+      else report.status = OK
+        View --> Actor : displayDeliveryReport(dateRange, successfulCount,\nfailedCount, averageMinutes, dataWarnings)
+      end
+    end
+  end
+end
+@enduml

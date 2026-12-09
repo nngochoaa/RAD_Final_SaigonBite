@@ -1,0 +1,316 @@
+@startuml UC6_Final_Design_Class_Diagram
+title UC6 - 3.6.5 Final Design Class Diagram\nProduce Management Reports | 523V0003
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam roundCorner 4
+skinparam nodesep 15
+skinparam ranksep 60
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+skinparam package {
+  BorderColor #5A6B82
+}
+hide circle
+hide empty members
+top to bottom direction
+
+' ===================== UI (VIEW) =====================
+package "UI (View)" {
+  class ManagementReportView <<view>> {
+    -controller: ManagementReportController
+    -selectedType: ReportType [0..1]
+    -startDate: Date [0..1]
+    -endDate: Date [0..1]
+    --
+    +openReports(): void
+    +selectReportType(reportType: ReportType [0..1]): void
+    +setDateRange(startDate: Date, endDate: Date): void
+    +generateReport(): void
+    -showReportTypes(types: List<ReportType>): void
+    -showReportParameters(parameters: ReportParameters): void
+    -showValidationError(result: ValidationResult): void
+    -showSalesReport(report: SalesReport): void
+    -showHubWorkloadReport(report: HubWorkloadReport): void
+    -showDeliveryReport(report: DeliveryPerformanceReport): void
+    -showError(status: ReportStatus): void
+  }
+}
+
+' ===================== CONTROLLER =====================
+package "Controller" {
+  class ManagementReportController <<controller>> {
+    -orders: OrderRepository
+    -hubs: HubRepository
+    -deliveries: DeliveryRepository
+    --
+    +getReportTypes(): List<ReportType>
+    +getReportParameters(reportType: ReportType [0..1]): ReportParameters
+    +validateDateRange(startDate: Date [0..1], endDate: Date [0..1]): ValidationResult
+    +generateSalesReport(startDate: Date, endDate: Date): SalesReport
+    +generateHubWorkloadReport(): HubWorkloadReport
+    +generateDeliveryPerformanceReport(startDate: Date, endDate: Date): DeliveryPerformanceReport
+    -groupSalesByDateAndItem(orders: List<Order>): SalesReport
+    -averageDuration(deliveries: List<Delivery>): Decimal [0..1]
+  }
+
+  class ReportParameters <<DTO>> {
+    +reportType: ReportType [0..1] {readOnly}
+    +valid: Boolean {readOnly}
+    +requiresDateRange: Boolean {readOnly}
+  }
+
+  class ValidationResult <<DTO>> {
+    +valid: Boolean {readOnly}
+    +message: String [0..1] {readOnly}
+  }
+
+  class SalesReport <<DTO>> {
+    +status: ReportStatus {readOnly}
+    +startDate: Date {readOnly}
+    +endDate: Date {readOnly}
+    +netSales: Decimal {readOnly}
+    +salesByDate: List<DailySales> {readOnly}
+    +salesByItem: List<ItemSales> {readOnly}
+  }
+
+  class DailySales <<DTO>> {
+    +deliveryDate: Date {readOnly}
+    +netSales: Decimal {readOnly}
+  }
+
+  class ItemSales <<DTO>> {
+    +itemName: String {readOnly}
+    +quantity: Integer {readOnly}
+    +netSales: Decimal {readOnly}
+  }
+
+  class HubWorkloadReport <<DTO>> {
+    +status: ReportStatus {readOnly}
+    +retrievedAt: DateTime {readOnly}
+    +hubWorkloads: List<HubWorkloadLine> {readOnly}
+  }
+
+  class HubWorkloadLine <<DTO>> {
+    +hubId: UUID {readOnly}
+    +hubName: String {readOnly}
+    +activeWorkload: Integer {readOnly}
+    +capacityLimit: Integer {readOnly}
+  }
+
+  class DeliveryPerformanceReport <<DTO>> {
+    +status: ReportStatus {readOnly}
+    +startDate: Date {readOnly}
+    +endDate: Date {readOnly}
+    +successfulCount: Integer {readOnly}
+    +failedCount: Integer {readOnly}
+    +averageMinutes: Decimal [0..1] {readOnly}
+    +excludedFromAverage: Integer {readOnly}
+  }
+
+  enum ReportType <<enumeration>> {
+    SALES
+    HUB_WORKLOAD
+    DELIVERY_PERFORMANCE
+  }
+
+  enum ReportStatus <<enumeration>> {
+    OK
+    NO_DATA
+    RETRIEVAL_FAILED
+    CALCULATION_FAILED
+  }
+
+  SalesReport "1" *-- "0..*" DailySales
+  SalesReport "1" *-- "0..*" ItemSales
+  HubWorkloadReport "1" *-- "0..*" HubWorkloadLine
+}
+
+' ===================== DOMAIN =====================
+package "Domain" {
+  class Hub <<domain>> {
+    -hubId: UUID
+    -name: String
+    -address: String
+    -capacityLimit: Integer
+    -maxDeliveryDistanceKm: Decimal
+    --
+    +getHubId(): UUID
+    +getName(): String
+    +getCapacityLimit(): Integer
+    +getActiveWorkload(): Integer
+    +getWorkloadExcludingPaused(): Integer
+    +isAcceptingOrders(): Boolean
+  }
+
+  class Order <<domain>> {
+    -orderId: UUID
+    -status: OrderStatus
+    -placedAt: DateTime
+    -deliveryAddress: String
+    -deliveryContact: String
+    -distanceKm: Decimal
+    -itemSubtotal: Decimal
+    -deliveryFee: Decimal
+    -surcharge: Decimal
+    -voucherDiscount: Decimal
+    -acceptedAt: DateTime [0..1]
+    -preparationStartedAt: DateTime [0..1]
+    -readyAt: DateTime [0..1]
+    -rejectionReason: String [0..1]
+    --
+    +getOrderId(): UUID
+    +getStatus(): OrderStatus
+    +getTotalAmount(): Decimal
+    +getNetSalesRevenue(): Decimal
+    +getDeliveryDate(): Date
+    +isDeliveredAndPaid(): Boolean
+    +isPreparationPaused(): Boolean
+    +getItems(): List<OrderItem>
+  }
+
+  class OrderItem <<domain>> {
+    -orderItemId: UUID
+    -itemNameAtOrder: String
+    -quantity: Integer
+    -unitPriceAtOrder: Decimal
+    -allocatedDiscount: Decimal
+    --
+    +getItemName(): String
+    +getQuantity(): Integer
+    +getLineTotal(): Decimal
+    +getRefundedAmount(): Decimal
+    +getNetLineTotal(): Decimal
+    +getRefunds(): List<ItemRefund>
+  }
+
+  class Payment <<domain>> {
+    -paymentId: UUID
+    -method: PaymentMethod
+    -status: PaymentStatus
+    -amountDue: Decimal
+    -amountCollected: Decimal [0..1]
+    -paidAt: DateTime [0..1]
+    -collectedAt: DateTime [0..1]
+    -discrepancyReason: String [0..1]
+    -officeReviewRequired: Boolean
+    -refundedAmount: Decimal
+    -refundedAt: DateTime [0..1]
+    --
+    +getStatus(): PaymentStatus
+    +isPaid(): Boolean
+    +getRefundedAmount(): Decimal
+  }
+
+  class Delivery <<domain>> {
+    -deliveryId: UUID
+    -status: DeliveryStatus
+    -pickedUpAt: DateTime [0..1]
+    -deliveredAt: DateTime [0..1]
+    -failedAt: DateTime [0..1]
+    -failureReason: String [0..1]
+    -contactAttempts: Integer
+    -officeReviewRequired: Boolean
+    --
+    +isSuccessful(): Boolean
+    +isFailed(): Boolean
+    +hasValidTimestamps(): Boolean
+    +getDurationMinutes(): Decimal
+    +getDeliveredAt(): DateTime
+  }
+
+  class MenuItem <<domain>> {
+    -menuItemId: UUID
+    -name: String
+    -description: String
+    -basePrice: Decimal
+    -isArchived: Boolean
+    --
+    +getMenuItemId(): UUID
+    +getName(): String
+  }
+
+  class ItemRefund <<domain>> {
+    -refundId: UUID
+    -amount: Decimal
+    -recordedAt: DateTime
+    -reason: String
+    --
+    +getAmount(): Decimal
+    +getRecordedAt(): DateTime
+  }
+
+  enum OrderStatus <<enumeration>> {
+    Delivered
+    Failed
+    Cancelled
+    …
+  }
+
+  enum PaymentStatus <<enumeration>> {
+    Unpaid
+    Paid
+    …
+  }
+
+  enum DeliveryStatus <<enumeration>> {
+    Delivered
+    Failed
+    …
+  }
+
+  Hub "1" -- "0..*" Order : receives
+  Order "1" *-- "1..*" OrderItem : contains
+  Order "1" --> "1" Payment : has
+  Order "1" --> "0..1" Delivery : fulfilled by
+  OrderItem "0..*" --> "1" MenuItem : ordered item
+  OrderItem "1" --> "0..*" ItemRefund : receives
+  Order ..> OrderStatus
+  Payment ..> PaymentStatus
+  Delivery ..> DeliveryStatus
+}
+
+' ===================== DATA ACCESS =====================
+package "Data Access" {
+  interface OrderRepository <<repository>> {
+    +findDeliveredBetween(startDate: Date, endDate: Date): List<Order>
+  }
+  interface HubRepository <<repository>> {
+    +findAll(): List<Hub>
+  }
+  interface DeliveryRepository <<repository>> {
+    +findOutcomesBetween(startDate: Date, endDate: Date): List<Delivery>
+  }
+}
+
+' ===================== CROSS-LAYER RELATIONSHIPS =====================
+ManagementReportView "1" --> "1" ManagementReportController : controller
+
+ManagementReportController --> "1" OrderRepository : orders
+ManagementReportController --> "1" HubRepository : hubs
+ManagementReportController --> "1" DeliveryRepository : deliveries
+
+ManagementReportController ..> Order : reads
+ManagementReportController ..> Hub : reads
+ManagementReportController ..> Delivery : reads
+
+OrderRepository ..> Order : loads (read-only)
+HubRepository ..> Hub : loads (read-only)
+DeliveryRepository ..> Delivery : loads (read-only)
+
+note bottom of ManagementReportController
+  Read-only: only query methods are called (no save/update).
+  Sales counts Delivered and Paid orders only, net of allocated
+  discounts and recorded refunds, grouped by delivery date in
+  Vietnam time (FR-24 to FR-27, A-09). Hub workload includes
+  paused orders (FR-28). The delivery average uses only valid
+  timestamps; none valid -> N/A (FR-29).
+end note
+@enduml
