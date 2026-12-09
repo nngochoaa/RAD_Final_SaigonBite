@@ -270,20 +270,17 @@ def staff_queue(staff_id: str, statuses: List[str]) -> Dict:
 
 
 class IncomingOrderController:
-    """UC2 (Iteration 2 scope): accept a Pending order, or reject it with a reason and refund online payments.
-
-    Item-availability and hub-capacity checks on acceptance are planned for Iteration 4.
-    """
+    """UC2: accept a Pending order while the hub has capacity (FR-13), or reject it with a reason and refund
+    online payments (FR-12, FR-30)."""
 
     def __init__(self) -> None:
         self.orders = OrderRepository()
         self.payments = PaymentRepository()
+        self.hubs = HubRepository()
 
     def get_queue(self, staff_id: str, selected_id: str = "") -> Dict:
         """Pending orders, oldest first, with the checks kitchen staff make before deciding (FR-11).
-
-        The checks are shown, not enforced yet: blocking acceptance on them is planned for Iteration 4.
-        """
+        A full hub blocks acceptance (see accept); the other checks guide the staff member's decision."""
         data = staff_queue(staff_id, [OrderStatus.PENDING.value])
         hub = data["hub"]
         for order in data["orders"]:
@@ -301,8 +298,11 @@ class IncomingOrderController:
         with UnitOfWork() as uow:
             order = load_order_for_staff(uow.conn, staff_id, order_id)
             order.accept(vn_now())
+            hub = Hub(**self.hubs.find_by_id(order.hub_id, uow.conn))
+            hub.ensure_accepting_orders()  # UC2 2.1a; checked inside the write lock, so two staff cannot overfill
             self.orders.save_progress(uow.conn, order)
-        return f"Order {order_id} accepted."
+        return (f"Order {order_id} accepted. "
+                f"Hub workload is now {hub.active_workload + 1}/{hub.capacity_limit}.")
 
     def reject(self, staff_id: str, order_id: str, reason: str) -> str:
         with UnitOfWork() as uow:

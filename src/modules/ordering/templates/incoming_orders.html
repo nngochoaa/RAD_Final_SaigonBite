@@ -101,7 +101,7 @@
       </form>
       <form method="post" action="/incoming-orders/accept">
         <input type="hidden" name="order_id" value="{{ o.order_id }}">
-        <button class="btn large" type="submit">Accept order</button>
+        <button class="btn large" type="submit"{% if not c.slots_left %} disabled title="The hub is at capacity"{% endif %}>Accept order</button>
       </form>
     </div>
   </section>
