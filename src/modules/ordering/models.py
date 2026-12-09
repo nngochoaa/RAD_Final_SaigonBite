@@ -199,6 +199,13 @@ class Order:
         self._transition_to(OrderStatus.REJECTED)
         self.rejection_reason = reason.strip()
 
+    def cancel_for_timeout(self, timeout_minutes: int) -> None:
+        """A-10: the kitchen gave no decision within the confirmation timeout."""
+        if self.status != OrderStatus.PENDING:
+            raise DomainError(f"Order {self.order_id} is {self.status.value}; only a Pending order can time out.")
+        self._transition_to(OrderStatus.CANCELLED)
+        self.rejection_reason = f"No kitchen response within {timeout_minutes} minutes (timeout)"
+
     def start_preparation(self, now: str, preparation_paused: bool = False) -> None:
         self._ensure_not_paused(preparation_paused)
         self._transition_to(OrderStatus.PREPARING)

@@ -9,6 +9,8 @@ from pathlib import Path
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
 MAX_FORM_BYTES = 100_000
+# A-10: a Pending order nobody accepts or rejects within this many minutes is cancelled (team value, not confirmed).
+ORDER_CONFIRMATION_TIMEOUT_MINUTES = int(os.environ.get("ORDER_CONFIRMATION_TIMEOUT_MINUTES", "15"))
 
 # Signs the sign-in cookie. Unset -> a random key per start, so everyone is signed out when the app restarts.
 SECRET_KEY = os.environ.get("SECRET_KEY") or secrets.token_hex(32)

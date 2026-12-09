@@ -8,6 +8,10 @@
 {% if data.staff %}
 {{ board_head(data, "incoming") }}
 {{ notice(flash) }}
+{% if data.timed_out %}
+<div class="notice warn" role="status">Cancelled after {{ data.timeout_minutes }} minutes without a decision (online payments refunded):
+  {{ data.timed_out|join(", ") }}</div>
+{% endif %}
 {% if data.orders %}
 {% set o = data.selected %}
 <div class="decision-layout">

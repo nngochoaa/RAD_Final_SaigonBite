@@ -86,6 +86,11 @@ class OrderRepository:
         """Columns match the Order entity, so callers can do Order(**row)."""
         return query_one(f"SELECT {_ORDER_COLUMNS} FROM orders WHERE order_id = ?", (order_id,), conn)
 
+    def find_pending_placed_before(self, hub_id: str, cutoff: str, conn: Conn = None) -> List[Dict]:
+        """A-10: Pending orders at the hub placed at or before the cutoff time. Columns match the Order entity."""
+        return query_all(f"SELECT {_ORDER_COLUMNS} FROM orders WHERE hub_id = ? AND status = 'Pending' AND placed_at <= ?",
+                         (hub_id, cutoff), conn)
+
     def insert(self, conn: sqlite3.Connection, order: Dict, items: List[Dict]) -> None:
         insert_row(conn, "orders", order)
         for item in items:

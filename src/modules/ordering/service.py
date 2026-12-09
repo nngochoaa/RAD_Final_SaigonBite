@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 
 from modules.catalogue.crud import HubMenuItemRepository, HubRepository
 from modules.kitchen.crud import KitchenStaffRepository
 from modules.ordering.crud import CustomerRepository, OrderRepository, PaymentRepository, VoucherRepository
+from infrastructure.config import settings
 from infrastructure.database.connection import UnitOfWork
 from modules.catalogue.models import Hub
 from modules.ordering.models import Customer, Order, SURCHARGE_VND, Voucher, allocate_discount, calculate_total
@@ -272,14 +273,43 @@ def minutes_since(timestamp: Optional[str], now: str) -> int:
     return max(0, int(elapsed.total_seconds() // 60))
 
 
+def refund_online_payment(conn: sqlite3.Connection, order_id: str) -> Optional[float]:
+    """FR-30: give back an online payment of an order the hub did not take. Returns the amount refunded."""
+    payments = PaymentRepository()
+    payment = payments.find_by_order(order_id, conn)
+    if payment and payment["method"] == PaymentMethod.ONLINE and payment["status"] == PaymentStatus.PAID:
+        # shortcut: refund is recorded locally; call a RefundGateway here once a provider exists.
+        payments.mark_refunded(conn, payment["payment_id"], payment["amount_due"], vn_now())
+        return payment["amount_due"]
+    return None
+
+
+def cancel_overdue_orders(hub_id: str) -> List[str]:
+    """UC2 temporal event (A-10): cancel the hub's Pending orders left without a decision past the confirmation
+    timeout and refund online payments. Runs whenever kitchen staff open a page or decide on an order.
+    shortcut: no scheduler, so an overdue order is cancelled when the kitchen next uses the app; add a timed job
+    (and the customer notification) once the app runs as a service."""
+    timeout = settings.ORDER_CONFIRMATION_TIMEOUT_MINUTES
+    cutoff = (datetime.strptime(vn_now(), DB_TIME) - timedelta(minutes=timeout)).strftime(DB_TIME)
+    orders = OrderRepository()
+    with UnitOfWork() as uow:
+        overdue = [Order(**row) for row in orders.find_pending_placed_before(hub_id, cutoff, uow.conn)]
+        for order in overdue:
+            order.cancel_for_timeout(timeout)
+            orders.save_progress(uow.conn, order)
+            refund_online_payment(uow.conn, order.order_id)
+    return [order.order_id for order in overdue]
+
+
 def staff_queue(staff_id: str, statuses: List[str]) -> Dict:
     """Shared loader for the kitchen pages (UC2, UC3, item availability): the staff member's hub, its order
     counts for the tabs, and its orders (with items and minutes waited) in the given states."""
     staff_repo, orders = KitchenStaffRepository(), OrderRepository()
     staff = staff_repo.find_by_id(staff_id) if staff_id else None
-    data: Dict = {"staff": staff, "hub": None, "orders": [], "counts": {}}
+    data: Dict = {"staff": staff, "hub": None, "orders": [], "counts": {}, "timed_out": []}
     if staff is None:
         return data
+    data["timed_out"] = cancel_overdue_orders(staff["hub_id"])
     data["hub"] = HubRepository().find_by_id(staff["hub_id"])
     counts = orders.count_for_hub(staff["hub_id"])
     data["counts"] = {"incoming": counts.get(OrderStatus.PENDING.value, 0),
@@ -308,6 +338,7 @@ class IncomingOrderController:
         """Pending orders, oldest first, with the checks kitchen staff make before deciding (FR-11).
         A full hub blocks acceptance (see accept); the other checks guide the staff member's decision."""
         data = staff_queue(staff_id, [OrderStatus.PENDING.value])
+        data["timeout_minutes"] = settings.ORDER_CONFIRMATION_TIMEOUT_MINUTES
         hub = data["hub"]
         for order in data["orders"]:
             unavailable = [i["item_name_at_order"] for i in order["items"] if i["availability"] != ItemAvailability.AVAILABLE]
@@ -320,7 +351,13 @@ class IncomingOrderController:
             data["orders"][0] if data["orders"] else None)
         return data
 
+    def _cancel_overdue_at_staff_hub(self, staff_id: str) -> None:
+        staff = KitchenStaffRepository().find_by_id(staff_id)
+        if staff:
+            cancel_overdue_orders(staff["hub_id"])  # an order past the timeout can no longer be accepted (A-10)
+
     def accept(self, staff_id: str, order_id: str) -> str:
+        self._cancel_overdue_at_staff_hub(staff_id)
         with UnitOfWork() as uow:
             order = load_order_for_staff(uow.conn, staff_id, order_id)
             order.accept(vn_now())
@@ -331,13 +368,12 @@ class IncomingOrderController:
                 f"Hub workload is now {hub.active_workload + 1}/{hub.capacity_limit}.")
 
     def reject(self, staff_id: str, order_id: str, reason: str) -> str:
+        self._cancel_overdue_at_staff_hub(staff_id)
         with UnitOfWork() as uow:
             order = load_order_for_staff(uow.conn, staff_id, order_id)
             order.reject(reason)
             self.orders.save_progress(uow.conn, order)
-            payment = self.payments.find_by_order(order_id, uow.conn)
-            if payment and payment["method"] == PaymentMethod.ONLINE and payment["status"] == PaymentStatus.PAID:
-                # FR-30. shortcut: refund is recorded locally; call a RefundGateway here once a provider exists.
-                self.payments.mark_refunded(uow.conn, payment["payment_id"], payment["amount_due"], vn_now())
-                return f"Order {order_id} rejected. Online payment of {payment['amount_due']:,.0f} VND refunded."
+            refunded = refund_online_payment(uow.conn, order_id)  # FR-30
+        if refunded:
+            return f"Order {order_id} rejected. Online payment of {refunded:,.0f} VND refunded."
         return f"Order {order_id} rejected."
