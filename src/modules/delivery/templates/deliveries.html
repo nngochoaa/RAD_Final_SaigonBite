@@ -47,7 +47,7 @@
         <div class="field"><label for="amount-{{ d.order_id }}">Cash collected (VND)</label>
           <input id="amount-{{ d.order_id }}" name="amount_collected" type="number" min="0" step="1" inputmode="numeric" value="{{ d.amount_due|int }}" required></div>
         <div class="field grow"><label for="reason-{{ d.order_id }}">Reason if the amount differs</label>
-          <input id="reason-{{ d.order_id }}" name="reason" placeholder="e.g. customer was short of change"></div>
+          <input id="reason-{{ d.order_id }}" name="reason" autocomplete="off" placeholder="e.g. customer was short of change"></div>
       </div>
       {% endif %}
       <button class="btn block" type="submit">Confirm delivery</button>
@@ -58,7 +58,7 @@
         <input type="hidden" name="order_id" value="{{ d.order_id }}">
         <div class="form-row">
           <div class="field grow"><label for="fail-{{ d.order_id }}">Reason</label>
-            <input id="fail-{{ d.order_id }}" name="reason" required placeholder="e.g. customer unreachable"></div>
+            <input id="fail-{{ d.order_id }}" name="reason" required autocomplete="off" placeholder="e.g. customer unreachable"></div>
           <div class="field"><label for="calls-{{ d.order_id }}">Contact attempts</label>
             <input id="calls-{{ d.order_id }}" name="contact_attempts" type="number" min="1" step="1" value="3" required></div>
         </div>
