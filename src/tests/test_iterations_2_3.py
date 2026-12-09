@@ -55,6 +55,8 @@ class SeededDatabaseTest(unittest.TestCase):
         patches = [
             mock.patch.object(db, "DEFAULT_DB_PATH", path),
             mock.patch.object(ordering_service, "vn_now", return_value=NOW),  # voucher dates are time-dependent
+            # the seed's Pending orders were placed days before NOW; tests of the A-10 timeout set it themselves
+            mock.patch.object(ordering_service.settings, "ORDER_CONFIRMATION_TIMEOUT_MINUTES", 10 ** 6),
         ]
         if db.MYSQL is not None:
             patches.append(mock.patch.object(db, "MYSQL", {**db.MYSQL, "database": "saigonbite_test"}))
