@@ -1,0 +1,50 @@
+@startuml UC6_iii_UI_View
+title UC6 - iii. UI (View)\nProduce Management Reports | 523V0003
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+hide circle
+hide empty members
+
+class ManagementReportView <<view>> {
+  -controller: ManagementReportController
+  -selectedType: ReportType [0..1]
+  -startDate: Date [0..1]
+  -endDate: Date [0..1]
+  --
+  +openReports(): void
+  +selectReportType(reportType: ReportType [0..1]): void
+  +setDateRange(startDate: Date, endDate: Date): void
+  +generateReport(): void
+  -showReportTypes(types: List<ReportType>): void
+  -showReportParameters(parameters: ReportParameters): void
+  -showValidationError(result: ValidationResult): void
+  -showSalesReport(report: SalesReport): void
+  -showHubWorkloadReport(report: HubWorkloadReport): void
+  -showDeliveryReport(report: DeliveryPerformanceReport): void
+  -showError(status: ReportStatus): void
+}
+
+class ManagementReportController <<controller>>
+class ReportParameters <<DTO>>
+class ValidationResult <<DTO>>
+class SalesReport <<DTO>>
+class HubWorkloadReport <<DTO>>
+class DeliveryPerformanceReport <<DTO>>
+
+ManagementReportView --> ManagementReportController : sends manager actions
+ManagementReportView ..> ReportParameters : shows required parameters
+ManagementReportView ..> ValidationResult : shows validation message
+ManagementReportView ..> SalesReport : shows report, no data or error
+ManagementReportView ..> HubWorkloadReport : shows report or error
+ManagementReportView ..> DeliveryPerformanceReport : shows report, no data or error
+@enduml
