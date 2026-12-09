@@ -42,6 +42,21 @@
         <button class="btn block" type="submit"{% if o.paused %} disabled{% endif %}>
           {{- "Start preparing" if starting else "Mark ready for pickup" -}}</button>
       </form>
+      {% if not o.paused %}
+      <details>
+        <summary>Report an item out of stock</summary>
+        <form method="post" action="/kitchen/stock-issue">
+          <input type="hidden" name="order_id" value="{{ o.order_id }}">
+          <div class="field"><label for="item-{{ o.order_id }}">Item that ran out</label>
+            <select id="item-{{ o.order_id }}" name="order_item_id" required>
+              {% for i in o["items"] %}<option value="{{ i.order_item_id }}">{{ i.item_name_at_order }}</option>{% endfor %}
+            </select></div>
+          <div class="field"><label for="issue-{{ o.order_id }}">What happened</label>
+            <input id="issue-{{ o.order_id }}" name="reason" required maxlength="1000" placeholder="e.g. beef ran out"></div>
+          <button class="btn danger block" type="submit">Pause order for office review</button>
+        </form>
+      </details>
+      {% endif %}
     </article>
     {% else %}
     <p class="empty">{{ "No accepted orders waiting." if starting else "Nothing cooking right now." }}</p>

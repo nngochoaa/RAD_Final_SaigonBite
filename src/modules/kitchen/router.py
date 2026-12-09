@@ -1,4 +1,4 @@
-"""HTTP edge - Kitchen: preparation board, start preparation, mark ready; dish availability at the hub."""
+"""HTTP edge - Kitchen: preparation board, start preparation, mark ready, report a stock issue; dish availability."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ router = APIRouter(tags=["kitchen"])
 FormText = Annotated[str, Form()]
 CanView = Annotated[SignedInUser, Depends(require(UseCase.PREPARE_ORDER, "Order", "R"))]
 CanUpdate = Annotated[SignedInUser, Depends(require(UseCase.PREPARE_ORDER, "Order", "U"))]
+CanFlagItem = Annotated[SignedInUser, Depends(require(UseCase.PREPARE_ORDER, "OrderItem", "U"))]  # CRUD Check: FR-15
 CanViewMenu = Annotated[SignedInUser, Depends(require(UseCase.MANAGE_AVAILABILITY, "MenuItem", "R"))]
 CanToggleMenu = Annotated[SignedInUser, Depends(require(UseCase.MANAGE_AVAILABILITY, "MenuItem", "U"))]
 
@@ -34,6 +35,13 @@ def start_preparation(user: CanUpdate, order_id: FormText = "") -> RedirectRespo
 @router.post("/kitchen/ready")
 def mark_ready(user: CanUpdate, order_id: FormText = "") -> RedirectResponse:
     return back_to("/kitchen", lambda: OrderPreparationController().mark_ready(user.user_id, order_id))
+
+
+@router.post("/kitchen/stock-issue")
+def report_stock_issue(user: CanFlagItem, order_id: FormText = "", order_item_id: FormText = "",
+                       reason: FormText = "") -> RedirectResponse:
+    return back_to("/kitchen", lambda: OrderPreparationController().report_stock_issue(
+        user.user_id, order_id, order_item_id, reason))
 
 
 @router.get("/kitchen/menu", response_class=HTMLResponse)

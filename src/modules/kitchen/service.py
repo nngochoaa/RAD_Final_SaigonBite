@@ -7,6 +7,7 @@ from typing import Dict
 
 from modules.catalogue.crud import HubMenuItemRepository, HubRepository
 from modules.kitchen.crud import KitchenStaffRepository, StockIssueRepository
+from modules.kitchen.models import StockIssue
 from modules.ordering.crud import OrderRepository
 from infrastructure.database.connection import UnitOfWork
 from shared.common import DomainError, vn_now
@@ -23,6 +24,7 @@ class OrderPreparationController:
         self.orders = OrderRepository()
         self.hubs = HubRepository()
         self.stock_issues = StockIssueRepository()
+        self.hub_items = HubMenuItemRepository()
 
     def get_queue(self, staff_id: str) -> Dict:
         data = staff_queue(staff_id, [OrderStatus.ACCEPTED.value, OrderStatus.PREPARING.value])
@@ -54,6 +56,26 @@ class OrderPreparationController:
         handoff = f" Assigned to shipper {shipper}." if shipper else " No shipper is free yet."
         return (f"Order {order_id} is Ready for pickup.{handoff} "
                 f"Hub workload is now {hub['active_workload']}/{hub['capacity_limit']}.")
+
+
+    def report_stock_issue(self, staff_id: str, order_id: str, order_item_id: str, reason: str) -> str:
+        """UC3 3.1 (FR-15, FR-16, A-04): pause the order for office review and mark the dish sold out."""
+        with UnitOfWork() as uow:
+            order = load_order_for_staff(uow.conn, staff_id, order_id)
+            if order.status not in (OrderStatus.ACCEPTED, OrderStatus.PREPARING):
+                raise DomainError(f"Order {order_id} is {order.status.value}; only accepted or preparing orders can be paused.")
+            item = next((i for i in self.orders.find_items([order_id]).get(order_id, [])
+                         if i["order_item_id"] == order_item_id), None)
+            if item is None:
+                raise DomainError(f"Choose an item of order {order_id}.")
+            if any(i["order_item_id"] == order_item_id for i in self.stock_issues.find_open(order.hub_id)):
+                raise DomainError(f'"{item["item_name_at_order"]}" is already waiting for office review.')
+            now = vn_now()
+            self.stock_issues.add(uow.conn, StockIssue.report(order_item_id, staff_id, reason, now))
+            if item["hub_menu_item_id"]:  # stop new orders for the dish that ran out (FR-16)
+                self.hub_items.set_availability(uow.conn, item["hub_menu_item_id"], ItemAvailability.UNAVAILABLE.value, now)
+        return (f'Order {order_id} is paused: "{item["item_name_at_order"]}" ran out and the office will agree a '
+                "replacement or cancellation with the customer. The dish is now sold out at your hub.")
 
 
 class MenuAvailabilityController:
