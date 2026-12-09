@@ -2,6 +2,7 @@
 {% from "shared/macros.html" import notice, table %}
 {% set title = "Order food" %}
 {% set active_path = "/place-order" %}
+{% macro incentive_text(v) %}{{ v.discount_value|vnd if v.discount_type == "FixedAmount" else (v.discount_value|int ~ "%") }} off orders from {{ v.min_item_subtotal|vnd }}{% endmacro %}
 {% block content %}
 {% set customer, hub = data.customer, data.hub %}
 <div class="page-head">
@@ -16,7 +17,7 @@
       <option value="">Choose the hub near you</option>
       {% for h in data.hubs %}
       <option value="{{ h.hub_id }}"{% if hub and h.hub_id == hub.hub_id %} selected{% endif %}>
-        {{ h.name }} · up to {{ h.max_delivery_distance_km }} km{% if h.active_workload >= h.capacity_limit %} · busy{% endif %}</option>
+        {{ h.name }} · up to {{ h.max_delivery_distance_km }} km{% if h.is_quiet_hub %} · quiet hub{% endif %}{% if h.active_workload >= h.capacity_limit %} · full, not taking orders{% endif %}</option>
       {% endfor %}
     </select></div>
   <button class="btn" type="submit">Show menu</button>
@@ -29,7 +30,20 @@
   <input type="hidden" name="hub_id" value="{{ hub.hub_id }}">
   <div class="card-head"><h3>Menu at {{ hub.name }}</h3><span class="muted">Enter a quantity for each dish you want</span></div>
   {% if hub.active_workload >= hub.capacity_limit %}
-  <div class="notice warn">This hub's kitchen is at full capacity right now, so your order may take longer to be accepted.</div>
+  <div class="notice error" role="alert">
+    <p><strong>{{ hub.name }} is at full capacity and is not taking new orders right now.</strong>
+    {% if data.quieter_hubs %}Order from a quieter hub instead:{% else %}Please try again when an order there is ready.{% endif %}</p>
+    {% if data.quieter_hubs %}<ul>
+      {% for q in data.quieter_hubs %}
+      <li><a href="/place-order?hub_id={{ q.hub_id }}">{{ q.name }}</a>
+        {% if q.is_quiet_hub %}<span class="badge ok">Quiet hub · shorter waits</span>{% endif %}
+        {% if q.incentive %}· code <strong>{{ q.incentive.code }}</strong>: {{ incentive_text(q.incentive) }}{% endif %}</li>
+      {% endfor %}
+    </ul>{% endif %}
+  </div>
+  {% elif data.incentive %}
+  <div class="notice" role="status">{% if hub.is_quiet_hub %}<span class="badge ok">Quiet hub · shorter waits</span> {% endif %}
+    Use code <strong>{{ data.incentive.code }}</strong>: {{ incentive_text(data.incentive) }}.</div>
   {% endif %}
   {% call table(["Dish", "#Price", "Quantity"], empty="This hub has no dishes available right now.") %}
   {% for m in data.menu %}

@@ -43,12 +43,13 @@ class KitchenRulesTest(base.SeededDatabaseTest):
 
     def test_hub_with_a_free_slot_accepts_and_reports_the_new_workload(self):
         before = self.workload()
+        second = self.place()  # placed while the hub still takes orders (UC1 6.1a blocks it once full)
         self.set_capacity(before + 1)
         message = IncomingOrderController().accept("staff-q1-01", "ord-001")
         self.assertEqual(self.status("ord-001"), "Accepted")
         self.assertIn(f"{before + 1}/{before + 1}", message)
         with self.assertRaisesRegex(DomainError, "at capacity"):  # that order took the last slot
-            IncomingOrderController().accept("staff-q1-01", self.place())
+            IncomingOrderController().accept("staff-q1-01", second)
 
     # UC3 3.1 (FR-15, FR-16, A-04)
     def test_stock_issue_pauses_the_order_and_sells_out_the_dish(self):

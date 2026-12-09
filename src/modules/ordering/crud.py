@@ -105,8 +105,8 @@ class OrderRepository:
 
 
 class VoucherRepository:
-    def find_active(self) -> List[Dict]:
-        return query_all("SELECT * FROM vouchers WHERE is_active = 1 ORDER BY code")
+    def find_active(self, conn: Conn = None) -> List[Dict]:
+        return query_all("SELECT * FROM vouchers WHERE is_active = 1 ORDER BY code", (), conn)
 
     def find_by_code(self, code: str, conn: Conn = None) -> Optional[Dict]:
         """Columns match the Voucher entity."""

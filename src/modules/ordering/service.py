@@ -49,7 +49,31 @@ class PlaceOrderController:
             "payment_methods": [m.value for m in customer.get_allowed_payment_methods()] if customer else [],
             "online_options": customer.get_online_payment_options() if customer else [],
             "vouchers": self.vouchers.find_active(),
+            "incentive": self._incentives().get(hub_id),
+            "quieter_hubs": self.quieter_hubs(hub_id) if hub and not Hub(**hub).is_accepting_orders() else [],
         }
+
+    def _incentives(self, conn: Conn = None) -> Dict[str, Dict]:
+        """FR-09: a hub's own active voucher is the incentive to order from that hub."""
+        now = vn_now()
+        return {v["hub_id"]: v for v in self.vouchers.find_active(conn) if v["hub_id"] and v["valid_until"] >= now}
+
+    def quieter_hubs(self, hub_id: str, conn: Conn = None) -> List[Dict]:
+        """6.1a (FR-09, FR-13): hubs still taking orders, quiet hubs and hubs with an incentive first."""
+        incentives = self._incentives(conn)
+        hubs = [{**h, "incentive": incentives.get(h["hub_id"])} for h in self.hubs.find_all(conn)
+                if h["hub_id"] != hub_id and Hub(**h).is_accepting_orders()]
+        return sorted(hubs, key=lambda h: (not h["is_quiet_hub"], h["incentive"] is None,
+                                           h["active_workload"] / h["capacity_limit"]))
+
+    def _hub_full_message(self, hub: Hub, conn: Conn) -> str:
+        message = f"{hub.name} is at full capacity and is not taking new orders right now."
+        others = self.quieter_hubs(hub.hub_id, conn)
+        if others:
+            best = others[0]
+            message += f" Order from {best['name']} instead"
+            message += f" and use code {best['incentive']['code']} for a discount." if best["incentive"] else "."
+        return message
 
     def quote(self, form: Dict[str, str], conn: Conn = None) -> Dict:
         """Price the cart. Raises DomainError for anything that blocks the order (FR-07, unavailable items...).
@@ -62,6 +86,8 @@ class PlaceOrderController:
             raise DomainError("Choose a customer and a hub first.")
         customer = _to_customer(customer_row)
         hub = Hub(**hub_row)
+        if not hub.is_accepting_orders():  # 6.1a, FR-13: checked again inside place_order's transaction
+            raise DomainError(self._hub_full_message(hub, conn))
 
         menu = {m["hub_menu_item_id"]: m for m in self.hub_items.find_orderable_for_hub(hub.hub_id, conn)}
         lines: List[Dict] = []
