@@ -5,15 +5,10 @@ from __future__ import annotations
 import sqlite3
 from typing import Dict, List, Optional, Set
 
-from infrastructure.database.connection import query_all, query_one
+from infrastructure.database.connection import insert_row, query_all, query_one
 
 
 class KitchenStaffRepository:
-    def find_all(self) -> List[Dict]:
-        return query_all(
-            "SELECT ks.*, h.name AS hub_name FROM kitchen_staff ks JOIN hubs h ON h.hub_id = ks.hub_id ORDER BY h.name"
-        )
-
     def find_by_id(self, staff_id: str) -> Optional[Dict]:
         return query_one("SELECT * FROM kitchen_staff WHERE staff_id = ?", (staff_id,))
 
@@ -31,6 +26,13 @@ class StockIssueRepository:
             """,
             (hub_id, hub_id),
         )
+
+    def add(self, conn: sqlite3.Connection, issue) -> None:
+        insert_row(conn, "stock_issues", {
+            "issue_id": issue.issue_id, "order_item_id": issue.order_item_id,
+            "reported_by_staff_id": issue.reported_by_staff_id, "reason": issue.reason,
+            "reported_at": issue.reported_at, "review_status": issue.review_status.value,
+        })
 
     def paused_order_ids(self, hub_id: str) -> Set[str]:
         return {row["order_id"] for row in self.find_open(hub_id)}

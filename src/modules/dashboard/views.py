@@ -1,67 +1,43 @@
-"""Views (HTML) - Home."""
+"""Views (HTML) - Landing page. Markup lives in templates/landing.html."""
 
 from __future__ import annotations
 
 from typing import Dict
 
-from shared.layout import esc, render_page, render_table
+from infrastructure.web.templates import render
+from modules.auth.navigation import page_context
+
+# Free-licence food photos (Unsplash, hot-linked as its licence asks): one per seeded dish, else one per brand.
+# shortcut: menu items have no image column, so new dishes get their brand's (or a generic) photo;
+# add an image_url column when admins can upload pictures.
+UNSPLASH = "https://images.unsplash.com/photo-{}?auto=format&fit=crop&q=70"
+DISH_PHOTOS = {
+    "item-pho-bo": "1582878826629-29b7ad1cdc43",
+    "item-pho-ga": "1790777270847-8ced181c8af9",
+    "item-com-suon": "1766050587783-1c90751275dd",
+    "item-com-ga": "1762305193367-91e072e47c3f",
+    "item-bun-bo": "1597345637412-9fd611e758f3",
+    "item-bun-cha": "1763703544688-2ac7839b0659",
+    "item-banh-mi": "1600454309261-3dc9b7597637",
+    "item-tra-da": "1777828831189-333dd10e5970",
+}
+BRAND_PHOTOS = {
+    "brand-pho": DISH_PHOTOS["item-pho-bo"],
+    "brand-comtam": DISH_PHOTOS["item-com-suon"],
+    "brand-bunbo": DISH_PHOTOS["item-bun-bo"],
+    "brand-banhmi": DISH_PHOTOS["item-banh-mi"],
+}
+PHOTOS = {
+    "hero": "1766050586763-723571af4dde",
+    "spread": "1788927731692-9bd4b4ae861a",
+    "street": "1778057522012-0071acdce1dc",
+}
 
 
-class HomeView:
-    def render(self, overview: Dict) -> str:
-        status_badges = " ".join(
-            f'<span class="badge">{esc(status)}: {cnt}</span>'
-            for status, cnt in overview["orders_by_status"].items()
-        )
-        uc_cards = []
-        for uc in overview["use_cases"]:
-            uc_cards.append(
-                f"""
-                <div class="card">
-                  <span class="badge">{esc(uc.subsystem)}</span>
-                  <h3 style="margin:8px 0 4px;">{esc(uc.title)}</h3>
-                  <div style="font-size:0.85rem;color:#475569;">Controller: <code>{esc(uc.controller_name)}</code></div>
-                  <p style="margin:8px 0 4px;font-size:0.9rem;">{esc(uc.summary)}</p>
-                  <a class="btn" href="{esc(uc.route)}">Open</a>
-                </div>
-                """
-            )
+class LandingView:
+    def render(self, data: Dict) -> str:
+        def photo(dish: Dict) -> str:
+            return UNSPLASH.format(DISH_PHOTOS.get(dish["menu_item_id"]) or BRAND_PHOTOS.get(dish["brand_id"], PHOTOS["spread"]))
 
-        order_rows = [
-            [
-                o["order_id"],
-                o["status"],
-                o["customer_name"],
-                o["hub_name"],
-                f"{o['payment_method']} ({o['payment_status']})",
-                f"{o['total_amount']:,.0f} VND",
-            ]
-            for o in overview["recent_orders"]
-        ]
-
-        body = f"""
-        <h1>SaigonBite System Overview</h1>
-        <p>Architecture: modular monolith — each module has UI → Business Logic → Data Access, sharing one database (SQLite seeded from <code>src/infrastructure/database/</code>).</p>
-        <div class="stats">
-          <div class="card"><div class="stat-label">Hubs</div><div class="stat-value">{overview['hub_count']}</div></div>
-          <div class="card"><div class="stat-label">Active Brands</div><div class="stat-value">{overview['brand_count']}</div></div>
-          <div class="card"><div class="stat-label">Active Menu Items</div><div class="stat-value">{overview['menu_item_count']}</div></div>
-          <div class="card"><div class="stat-label">Available Hub Offerings</div><div class="stat-value">{overview['available_offerings']}</div></div>
-          <div class="card"><div class="stat-label">Seeded Orders</div><div class="stat-value">{overview['total_orders']}</div></div>
-        </div>
-        <div class="card">
-          <h3 style="margin-top:0;">Order State Machine Coverage</h3>
-          <div>{status_badges}</div>
-          <p style="margin-bottom:0;font-size:0.88rem;color:#475569;">
-            Item refunds seeded: <strong>{overview['refunds']['item_refund_count']}</strong>
-            (Total: <strong>{overview['refunds']['total_item_refunds']:,.0f} VND</strong>)
-          </p>
-        </div>
-        <h2>Modules</h2>
-        <div class="grid">{"".join(uc_cards)}</div>
-        <div class="card">
-          <h3 style="margin-top:0;">Seeded Orders Snapshot</h3>
-          {render_table(["Order ID", "Status", "Customer", "Hub", "Payment", "Total"], order_rows)}
-        </div>
-        """
-        return render_page("Home", "/", body)
+        return render("dashboard/landing.html", data=data, photo=photo,
+                      photos={k: UNSPLASH.format(v) for k, v in PHOTOS.items()}, **page_context(None))

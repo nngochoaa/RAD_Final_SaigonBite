@@ -1,0 +1,101 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import table, status_badge %}
+{% set title = "Reports" %}
+{% set active_path = "/reports" %}
+{% set total_orders = data.orders_by_status.values()|sum %}
+{% set peak = (data.orders_by_status.values()|max) if data.orders_by_status else 1 %}
+{% block content %}
+<div class="page-head"><h1>Management reports</h1><p>Sales and delivery performance for a period · live order and hub workload overview</p></div>
+
+<section class="card" aria-labelledby="period-title" style="margin-bottom: var(--space-5)">
+  <div class="card-head"><h3 id="period-title">Report period</h3><span class="muted">Vietnam dates, both days included</span></div>
+  <form method="get" action="/reports" class="form-row" novalidate>
+    <div class="field"><label for="start">Start date</label>
+      <input id="start" name="start" type="date" value="{{ period.start }}" required{% if error %} aria-invalid="true" aria-describedby="period-error"{% endif %}></div>
+    <div class="field"><label for="end">End date</label>
+      <input id="end" name="end" type="date" value="{{ period.end }}" required{% if error %} aria-invalid="true" aria-describedby="period-error"{% endif %}></div>
+    <button class="btn" type="submit">Generate report</button>
+  </form>
+  {% if error %}<p id="period-error" class="notice error" role="alert">{{ error }}</p>{% endif %}
+</section>
+
+{% if data.sales %}
+{% set s = data.sales %}
+<section aria-labelledby="sales-title" style="margin-bottom: var(--space-5)">
+  <h2 id="sales-title">Sales report · {{ s.start_date }} to {{ s.end_date }}</h2>
+  <p class="muted">Delivered and paid orders only. Delivery fees and surcharges are not sales; voucher discounts and item refunds are subtracted.</p>
+  <div class="stats">
+    <div class="stat"><div class="stat-label">Orders</div><div class="stat-value">{{ s.orders }}</div><div class="stat-note">delivered and paid</div></div>
+    <div class="stat"><div class="stat-label">Gross item sales</div><div class="stat-value">{{ s.gross_sales|vnd }}</div></div>
+    <div class="stat warn"><div class="stat-label">Discounts</div><div class="stat-value">{{ s.discounts|vnd }}</div><div class="stat-note">vouchers</div></div>
+    <div class="stat danger"><div class="stat-label">Refunds</div><div class="stat-value">{{ s.refunds|vnd }}</div><div class="stat-note">item refunds</div></div>
+    <div class="stat ok"><div class="stat-label">Net sales</div><div class="stat-value">{{ s.net_sales|vnd }}</div></div>
+  </div>
+  <div class="report-grid">
+    <section class="card" aria-labelledby="by-day">
+      <div class="card-head"><h3 id="by-day">By delivery date</h3></div>
+      {% call table(["Date", "Items", "Net sales"], empty="No delivered and paid orders in this period.") %}
+      {% for d in s.by_day() %}<tr><td>{{ d.day }}</td><td class="num">{{ d.quantity }}</td><td class="num">{{ d.net_sales|vnd }}</td></tr>{% endfor %}
+      {% endcall %}
+    </section>
+    <section class="card" aria-labelledby="by-item">
+      <div class="card-head"><h3 id="by-item">By item</h3></div>
+      {% call table(["Date", "Item", "Qty", "Gross", "Discount", "Refund", "Net"], empty="No delivered and paid orders in this period.") %}
+      {% for l in s.lines %}<tr><td>{{ l.day }}</td><td>{{ l.item }}</td><td class="num">{{ l.quantity }}</td><td class="num">{{ l.gross_sales|vnd }}</td><td class="num">{{ l.discounts|vnd }}</td><td class="num">{{ l.refunds|vnd }}</td><td class="num"><strong>{{ l.net_sales|vnd }}</strong></td></tr>{% endfor %}
+      {% endcall %}
+    </section>
+  </div>
+</section>
+{% set p = data.performance %}
+<section aria-labelledby="perf-title" style="margin-bottom: var(--space-5)">
+  <h2 id="perf-title">Delivery performance · {{ p.start_date }} to {{ p.end_date }}</h2>
+  <div class="stats">
+    <div class="stat ok"><div class="stat-label">Delivered</div><div class="stat-value">{{ p.delivered }}</div></div>
+    <div class="stat danger"><div class="stat-label">Failed</div><div class="stat-value">{{ p.failed }}</div></div>
+    <div class="stat"><div class="stat-label">Average delivery time</div><div class="stat-value">{{ "%g"|format(p.average_minutes) ~ " min" if p.average_minutes is not none else "–" }}</div><div class="stat-note">pickup to door</div></div>
+  </div>
+  <section class="card">
+  {% call table(["Delivery", "Order", "Hub", "Shipper", "Status", "Minutes", "#Contact attempts"], empty="No deliveries finished in this period.") %}
+  {% for d in p.rows %}<tr><td><strong>{{ d.delivery_id }}</strong></td><td>{{ d.order_id }}</td><td>{{ d.hub_name }}</td><td>{{ d.shipper_name }}</td><td>{{ status_badge(d.status) }}</td><td class="num">{{ d.minutes if d.minutes is not none else "–" }}</td><td class="num">{{ d.contact_attempts }}</td></tr>{% endfor %}
+  {% endcall %}
+  </section>
+</section>
+{% endif %}
+
+<h2>Live overview</h2>
+<div class="stats">
+  <div class="stat"><div class="stat-label">Orders</div><div class="stat-value">{{ total_orders }}</div><div class="stat-note">all states</div></div>
+  <div class="stat ok"><div class="stat-label">Delivered</div><div class="stat-value">{{ data.orders_by_status.get("Delivered", 0) }}</div><div class="stat-note">count towards sales</div></div>
+  <div class="stat warn"><div class="stat-label">Item refunds</div><div class="stat-value">{{ data.refunds.item_refund_count }}</div><div class="stat-note">after delivery</div></div>
+  <div class="stat danger"><div class="stat-label">Total refunded</div><div class="stat-value">{{ data.refunds.total_item_refunds|vnd }}</div><div class="stat-note">subtracted from net sales</div></div>
+</div>
+<div class="report-grid">
+  <section class="card" aria-labelledby="by-status">
+    <div class="card-head"><h3 id="by-status">Orders by status</h3><span class="muted">{{ total_orders }} orders</span></div>
+    <ul class="bar-list">
+    {% for status, count in data.orders_by_status.items() %}
+      <li>{{ status_badge(status) }}<span class="bar" aria-hidden="true"><span style="width: {{ (count / peak * 100)|round }}%"></span></span><span class="num">{{ count }}</span></li>
+    {% endfor %}
+    </ul>
+  </section>
+  <section class="card" aria-labelledby="workload">
+    <div class="card-head"><h3 id="workload">Hub workload</h3><span class="muted">Accepted + Preparing vs capacity</span></div>
+    {% for h in data.hubs %}
+    {% set full = h.active_workload >= h.capacity_limit %}
+    <div class="hub-meter">
+      <div class="hub-meter-head"><strong>{{ h.name }}</strong><span class="badge {{ "danger" if full else "ok" }}">{{ "Full" if full else "Accepting" }}</span></div>
+      <div class="hub-load-labels"><span>Active <strong>{{ h.active_workload }}</strong></span><span>Capacity <strong>{{ h.capacity_limit }}</strong></span></div>
+      <div class="meter-track" role="img" aria-label="{{ h.active_workload }} of {{ h.capacity_limit }} slots used"><div class="meter-fill{{ ' full' if full }}" style="width: {{ [h.active_workload / h.capacity_limit * 100, 100]|min|round }}%"></div></div>
+    </div>
+    {% endfor %}
+  </section>
+</div>
+<section class="card" aria-labelledby="deliveries" style="margin-top: var(--space-5)">
+  <div class="card-head"><h3 id="deliveries">All deliveries</h3><span class="muted">current state</span></div>
+  {% call table(["Delivery", "Order", "Shipper", "Status", "#Contact attempts"], empty="No deliveries yet.") %}
+  {% for d in data.deliveries %}
+  <tr><td><strong>{{ d.delivery_id }}</strong></td><td>{{ d.order_id }}</td><td>{{ d.shipper_name }}</td><td>{{ status_badge(d.status) }}</td><td class="num">{{ d.contact_attempts }}</td></tr>
+  {% endfor %}
+  {% endcall %}
+</section>
+{% endblock %}

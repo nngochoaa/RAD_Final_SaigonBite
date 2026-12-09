@@ -1,0 +1,68 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import notice, status_badge %}
+{% from "kitchen/_board.html" import board_head %}
+{% set title = "Kitchen" %}
+{% set active_path = "/kitchen" %}
+{% block content %}
+{% if data.staff %}
+{{ board_head(data, "active") }}
+{{ notice(flash) }}
+<div class="board-title">
+  <div><p class="eyebrow">Kitchen board</p><h1>Active preparation queue</h1></div>
+  <span class="muted">{{ data.orders|length }} active order{{ "" if data.orders|length == 1 else "s" }}</span>
+</div>
+<div class="board-columns">
+{% for status, orders in data.columns %}
+  {% set starting = status == "Accepted" %}
+  <section class="board-column" aria-labelledby="col-{{ status|lower }}">
+    <div class="column-head">
+      <div><h2 id="col-{{ status|lower }}">{{ status }}</h2>
+        <p class="muted">{{ "Waiting to cook" if starting else "Cooking now" }}</p></div>
+      <span class="column-count">{{ orders|length }}</span>
+    </div>
+    {% for o in orders %}
+    <article class="prep-card{% if o.paused %} paused{% endif %}">
+      <div class="prep-card-head">
+        <div><p class="eyebrow muted-eyebrow">Order</p><h3>{{ o.order_id }}</h3></div>
+        {{ status_badge(o.status) }}
+      </div>
+      <p class="time-strip">
+        {% if starting %}<span>Accepted <strong>{{ o.accepted_min|duration }}</strong> ago</span><span>at {{ (o.accepted_at or "")[11:16] }}</span>
+        {% else %}<span>Cooking for <strong>{{ o.cooking_min|duration }}</strong></span><span>started at {{ (o.preparation_started_at or "")[11:16] }}</span>{% endif %}
+      </p>
+      <ul class="prep-items">
+        {% for i in o["items"] %}<li><span class="qty-chip">{{ i.quantity }}×</span>{{ i.item_name_at_order }}</li>{% endfor %}
+      </ul>
+      {% if o.paused %}
+      <div class="notice warn" role="status"><strong>Paused:</strong> {{ o.stock_issue.item_name_at_order }} — {{ o.stock_issue.reason }}.
+        Waiting for the office to agree a replacement or cancellation with the customer.</div>
+      {% endif %}
+      <form method="post" action="{{ "/kitchen/start" if starting else "/kitchen/ready" }}">
+        <input type="hidden" name="order_id" value="{{ o.order_id }}">
+        <button class="btn block" type="submit"{% if o.paused %} disabled{% endif %}>
+          {{- "Start preparing" if starting else "Mark ready for pickup" -}}</button>
+      </form>
+      {% if not o.paused %}
+      <details>
+        <summary>Report an item out of stock</summary>
+        <form method="post" action="/kitchen/stock-issue">
+          <input type="hidden" name="order_id" value="{{ o.order_id }}">
+          <div class="field"><label for="item-{{ o.order_id }}">Item that ran out</label>
+            <select id="item-{{ o.order_id }}" name="order_item_id" required>
+              {% for i in o["items"] %}<option value="{{ i.order_item_id }}">{{ i.item_name_at_order }}</option>{% endfor %}
+            </select></div>
+          <div class="field"><label for="issue-{{ o.order_id }}">What happened</label>
+            <input id="issue-{{ o.order_id }}" name="reason" required maxlength="1000" placeholder="e.g. beef ran out"></div>
+          <button class="btn danger block" type="submit">Pause order for office review</button>
+        </form>
+      </details>
+      {% endif %}
+    </article>
+    {% else %}
+    <p class="empty">{{ "No accepted orders waiting." if starting else "Nothing cooking right now." }}</p>
+    {% endfor %}
+  </section>
+{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,107 @@
+{% extends "shared/base.html" %}
+{% set title = "Saigon street food, delivered" %}
+{% set active_path = "/" %}
+{% set main_class = "landing" %}
+{% block content %}
+<section class="lp-hero" style="--hero-img: url('{{ photos.hero }}&w=1800')" aria-labelledby="hero-title">
+  <div class="wrap lp-hero-inner">
+    <p class="eyebrow">Ho Chi Minh City · {{ data.brands|length }} beloved kitchens · {{ data.hubs|length }} hubs</p>
+    <h1 id="hero-title">Saigon's favourite dishes, hot to your door</h1>
+    <p class="lead">Pho, com tam, banh mi and bun bo Hue from the city's best-loved kitchens. Mix them in one basket, and your nearest hub cooks and delivers it all together.</p>
+    <div class="cta-row">
+      <a class="btn large" href="/signup">Create an account</a>
+      <a class="btn large ghost" href="/login">Sign in to order</a>
+    </div>
+  </div>
+</section>
+
+<section class="wrap lp-section" aria-labelledby="menu-title">
+  <div class="section-head">
+    <div>
+      <p class="eyebrow">Menu preview</p>
+      <h2 id="menu-title">What's cooking today</h2>
+    </div>
+    <a class="btn secondary" href="/signup">See prices at your hub</a>
+  </div>
+  <div class="dish-grid">
+  {% for dish in data.dishes %}
+    <article class="dish-card">
+      <img src="{{ photo(dish) }}&w=640&h=440" alt="{{ dish.name }}" width="640" height="440" loading="lazy">
+      <div class="dish-body">
+        <span class="badge brand">{{ dish.brand_name }}</span>
+        <h3>{{ dish.name }}</h3>
+        <p class="muted">{{ dish.description }}</p>
+        <p class="price">{{ dish.base_price|vnd }}</p>
+      </div>
+    </article>
+  {% else %}
+    <p class="empty">The menu is being updated. Please check back soon.</p>
+  {% endfor %}
+  </div>
+</section>
+
+<section class="lp-band" aria-labelledby="how-title">
+  <div class="wrap lp-split">
+    <img class="band-photo" src="{{ photos.spread }}&w=900&h=700" alt="Two banh mi sandwiches on a floral plate" width="900" height="700" loading="lazy">
+    <div>
+      <p class="eyebrow">How it works</p>
+      <h2 id="how-title">One basket, many kitchens</h2>
+      <ol class="steps">
+        <li class="step"><span class="step-num" aria-hidden="true">1</span>
+          <div><h3>Pick your hub</h3><p>Choose the hub near you and see what it serves right now.</p></div></li>
+        <li class="step"><span class="step-num" aria-hidden="true">2</span>
+          <div><h3>Mix and match</h3><p>Pho from one kitchen, banh mi from another. You see the full price, fee and voucher before you confirm.</p></div></li>
+        <li class="step"><span class="step-num" aria-hidden="true">3</span>
+          <div><h3>Eat it hot</h3><p>The hub kitchen cooks everything together and a shipper brings it to you. Pay online or in cash.</p></div></li>
+      </ol>
+      <a class="btn large" href="/signup">Start your first order</a>
+    </div>
+  </div>
+</section>
+
+<section class="wrap lp-section" id="hubs" aria-labelledby="hubs-title">
+  <div class="section-head">
+    <div>
+      <p class="eyebrow">Our locations</p>
+      <h2 id="hubs-title">Find your nearest hub</h2>
+    </div>
+  </div>
+  <div class="hub-layout">
+    <img class="hub-photo" src="{{ photos.street }}&w=800&h=900" alt="A Saigon street food stall with many small dishes" width="800" height="900" loading="lazy">
+    <ul class="hub-list">
+    {% for hub in data.hubs %}
+      <li class="hub-card">
+        <div>
+          <h3>{{ hub.name }}</h3>
+          <p class="muted">{{ hub.address }}</p>
+          <div class="hub-tags">
+            <span class="badge info">Delivers up to {{ hub.max_delivery_distance_km }} km</span>
+            {% if hub.is_quiet_hub %}<span class="badge ok">Quiet hub · shorter waits</span>{% endif %}
+          </div>
+        </div>
+        <a class="btn small secondary" href="https://www.openstreetmap.org/?mlat={{ hub.latitude }}&amp;mlon={{ hub.longitude }}#map=17/{{ hub.latitude }}/{{ hub.longitude }}"
+           target="_blank" rel="noopener">Map<span class="visually-hidden"> of {{ hub.name }} (opens in a new tab)</span></a>
+      </li>
+    {% endfor %}
+    </ul>
+  </div>
+</section>
+
+<section class="lp-cta" aria-labelledby="cta-title">
+  <div class="wrap">
+    <h2 id="cta-title">Hungry already?</h2>
+    <p>Create a free account in under a minute and order from {{ data.brands|map(attribute="name")|join(", ") }}.</p>
+    <div class="cta-row">
+      <a class="btn large" href="/signup">Create an account</a>
+      <a class="btn large ghost" href="/login">I already have an account</a>
+    </div>
+  </div>
+</section>
+
+<footer class="lp-footer">
+  <div class="wrap">
+    <span><strong>SaigonBite</strong> · Food delivery hubs in Ho Chi Minh City</span>
+    <span class="muted">Photos from Unsplash</span>
+  </div>
+</footer>
+{% endblock %}

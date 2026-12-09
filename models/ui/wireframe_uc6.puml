@@ -1,0 +1,38 @@
+@startsalt
+scale 1.5
+{+
+{ <b>SaigonBite | . | <b>Management reports | . | Read-only overview }
+{
+{+
+[Reports]
+.
+.
+.
+.
+.
+Hoang Gia Linh
+[Sign out]
+} | {
+{/ <b>Sales | Hub workload | Delivery performance }
+{ Start date | "2026-12-01" | End date | "2026-12-07" | [Generate report] }
+{ {+ Orders
+<b>13 } | {+ Delivered
+<b>3 } | {+ Item refunds
+<b>1 } | {+ Total refunded
+<b>58,500 VND } }
+{
+{+ <b>Orders by status
+Delivered | [==========] 3
+Pending | [======----] 2
+Preparing | [======----] 2
+Failed | [===-------] 1 } | {+ <b>Hub workload
+District 1 Central Hub | 2 / 10 | (Accepting)
+District 3 Hub | 1 / 8 | (Accepting)
+Binh Thanh Quiet Hub | 0 / 6 | (Accepting) }
+}
+{# <b>Delivery | <b>Order | <b>Shipper | <b>Status | <b>Attempts
+del-008 | ord-008 | Nguyen Huu Phuoc | Delivered | 1
+del-012 | ord-012 | Dang Hoang Nam | Failed | 3 }
+} }
+}
+@endsalt

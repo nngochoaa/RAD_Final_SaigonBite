@@ -1,0 +1,67 @@
+@startuml UC3_iv_Data_Access
+title UC3 - iv. Data Access\nPrepare an Order and Mark It Ready | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+skinparam package {
+  BorderColor #5A6B82
+}
+hide circle
+hide empty members
+
+package "Data Access" {
+  interface UnitOfWork <<interface>> {
+    +begin(): void
+    +commit(): void
+    +rollback(): void
+  }
+  interface OrderRepository <<repository>> {
+    +findActiveByHub(hubId: UUID): List<Order>
+    +findById(orderId: UUID): Order [0..1]
+    +findByIdForUpdate(orderId: UUID): Order [0..1]
+    +save(order: Order): void
+  }
+  interface HubRepository <<repository>> {
+    +findById(hubId: UUID): Hub [0..1]
+    +findByIdForUpdate(hubId: UUID): Hub [0..1]
+  }
+  interface HubMenuItemRepository <<repository>> {
+    +findByHubAndItem(hubId: UUID, menuItemId: UUID): HubMenuItem [0..1]
+    +save(item: HubMenuItem): void
+  }
+  interface StockIssueRepository <<repository>> {
+    +save(issue: StockIssue): void
+  }
+}
+
+package "Domain References" {
+  class Order <<domain>>
+  class Hub <<domain>>
+  class HubMenuItem <<domain>>
+  class StockIssue <<domain>>
+}
+
+UnitOfWork ..> OrderRepository : coordinates
+UnitOfWork ..> HubRepository : coordinates
+UnitOfWork ..> HubMenuItemRepository : coordinates
+UnitOfWork ..> StockIssueRepository : coordinates
+OrderRepository ..> Order : loads and saves
+HubRepository ..> Hub : loads
+HubMenuItemRepository ..> HubMenuItem : loads and saves
+StockIssueRepository ..> StockIssue : saves
+
+note as N1
+  findActiveByHub returns Accepted and Preparing orders with their items and stock issues.
+  markOrderReady locks the hub before the order so the workload change is consistent.
+  A stock-issue report saves the StockIssue and the Unavailable HubMenuItem in one transaction.
+end note
+@enduml

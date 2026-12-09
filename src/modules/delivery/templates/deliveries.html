@@ -1,0 +1,75 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import status_badge, notice %}
+{% set title = "Deliveries" %}
+{% set active_path = "/deliveries" %}
+{% block content %}
+{% set counts = {} %}
+{% for d in data.deliveries %}{% set _ = counts.update({d.status: counts.get(d.status, 0) + 1}) %}{% endfor %}
+<div class="page-head"><h1>My deliveries</h1><p>Orders assigned to you, from pickup at the hub to the customer's door</p></div>
+{{ notice(flash) }}
+<div class="stats">
+  <div class="stat info"><div class="stat-label">Assigned</div><div class="stat-value">{{ counts.get("Assigned", 0) }}</div><div class="stat-note">waiting for pickup</div></div>
+  <div class="stat info"><div class="stat-label">In delivery</div><div class="stat-value">{{ counts.get("InDelivery", 0) }}</div><div class="stat-note">on the road</div></div>
+  <div class="stat ok"><div class="stat-label">Delivered</div><div class="stat-value">{{ counts.get("Delivered", 0) }}</div><div class="stat-note">handed to customer</div></div>
+  <div class="stat danger"><div class="stat-label">Failed</div><div class="stat-value">{{ counts.get("Failed", 0) }}</div><div class="stat-note">sent to office review</div></div>
+</div>
+{% if data.deliveries %}
+<ul class="delivery-list">
+{% for d in data.deliveries %}
+  {% set cod = d.payment_method == "COD" %}
+  <li class="delivery-card {{ d.status|lower }}">
+    <div class="delivery-card-head">
+      <div><h3>{{ d.order_id }}</h3><p class="muted">{{ d.shipper_name }} · {{ d.delivery_id }}</p></div>
+      {{ status_badge(d.status) }}
+    </div>
+    <dl class="route">
+      <div><dt>Pickup</dt><dd>{{ d.hub_name }}</dd></div>
+      <div><dt>Drop-off</dt><dd>{{ d.delivery_address }}<br><span class="muted">{{ d.delivery_contact }}</span></dd></div>
+      <div><dt>Collect</dt><dd>{% if cod %}<strong>{{ d.amount_due|vnd }}</strong> cash ({{ d.payment_status }}){% else %}Nothing: paid online{% endif %}</dd></div>
+    </dl>
+    <div class="timeline">
+      {% if d.picked_up_at %}<span>Picked up <strong>{{ d.picked_up_at[11:16] }}</strong></span>{% endif %}
+      {% if d.delivered_at %}<span>· Delivered <strong>{{ d.delivered_at[11:16] }}</strong></span>{% endif %}
+      {% if d.failed_at %}<span>· Failed <strong>{{ d.failed_at[11:16] }}</strong> after {{ d.contact_attempts }} call{{ "" if d.contact_attempts == 1 else "s" }}</span>{% endif %}
+    </div>
+    {% if d.failure_reason %}<p class="notice error">{{ d.failure_reason }}</p>{% endif %}
+    {% if d.discrepancy_reason %}<p class="notice warn">Collected {{ d.amount_collected|vnd }}: {{ d.discrepancy_reason }} (office review)</p>{% endif %}
+    {% if d.status == "Assigned" %}
+    <form method="post" action="/deliveries/pickup">
+      <input type="hidden" name="order_id" value="{{ d.order_id }}">
+      <button class="btn block" type="submit">Confirm pickup</button>
+    </form>
+    {% elif d.status == "InDelivery" %}
+    <form method="post" action="/deliveries/deliver">
+      <input type="hidden" name="order_id" value="{{ d.order_id }}">
+      {% if cod %}
+      <div class="form-row">
+        <div class="field"><label for="amount-{{ d.order_id }}">Cash collected (VND)</label>
+          <input id="amount-{{ d.order_id }}" name="amount_collected" type="number" min="0" step="1" inputmode="numeric" value="{{ d.amount_due|int }}" required></div>
+        <div class="field grow"><label for="reason-{{ d.order_id }}">Reason if the amount differs</label>
+          <input id="reason-{{ d.order_id }}" name="reason" autocomplete="off" placeholder="e.g. customer was short of change"></div>
+      </div>
+      {% endif %}
+      <button class="btn block" type="submit">Confirm delivery</button>
+    </form>
+    <details>
+      <summary>Report failed delivery</summary>
+      <form method="post" action="/deliveries/fail">
+        <input type="hidden" name="order_id" value="{{ d.order_id }}">
+        <div class="form-row">
+          <div class="field grow"><label for="fail-{{ d.order_id }}">Reason</label>
+            <input id="fail-{{ d.order_id }}" name="reason" required autocomplete="off" placeholder="e.g. customer unreachable"></div>
+          <div class="field"><label for="calls-{{ d.order_id }}">Contact attempts</label>
+            <input id="calls-{{ d.order_id }}" name="contact_attempts" type="number" min="1" step="1" value="3" required></div>
+        </div>
+        <button class="btn danger block" type="submit">Report failed delivery</button>
+      </form>
+    </details>
+    {% endif %}
+  </li>
+{% endfor %}
+</ul>
+{% else %}
+<p class="empty">No deliveries assigned to you yet.</p>
+{% endif %}
+{% endblock %}

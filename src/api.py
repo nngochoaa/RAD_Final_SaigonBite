@@ -6,6 +6,7 @@ from typing import Dict, Tuple
 
 from fastapi import APIRouter
 
+from modules.auth.router import router as auth
 from modules.catalogue.router import router as catalogue
 from modules.dashboard.router import router as dashboard
 from modules.delivery.router import router as delivery
@@ -15,6 +16,7 @@ from modules.reporting.router import router as reporting
 
 MODULE_ROUTERS = {
     "dashboard": dashboard,
+    "auth": auth,
     "ordering": ordering,
     "kitchen": kitchen,
     "delivery": delivery,

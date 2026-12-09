@@ -1,0 +1,27 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import notice %}
+{% set title = "Sign in" %}
+{% set active_path = "/login" %}
+{% block content %}
+<div class="auth-split">
+  <div class="auth-photo" aria-hidden="true"></div>
+  <div class="auth-panel">
+    <h1>Welcome back</h1>
+    <p class="muted">Sign in to order, or to open your staff workspace.</p>
+    {{ notice(flash) }}
+    <form method="post" action="/login">
+      <input type="hidden" name="next" value="{{ next_page }}">
+      <div class="field">
+        <label for="username">Username or e-mail</label>
+        <input id="username" name="username" value="{{ username }}" autocomplete="username" required autofocus>
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <button class="btn large" type="submit">Sign in</button>
+    </form>
+    <p class="auth-switch">New to SaigonBite? <a href="/signup">Create an account</a></p>
+  </div>
+</div>
+{% endblock %}

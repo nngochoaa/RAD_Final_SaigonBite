@@ -1,0 +1,55 @@
+{# Small building blocks shared by every page. Import with: {% from "shared/macros.html" import notice, table %} #}
+
+{# Success (msg) or error (err) banner after an action; role=status/alert so screen readers announce it. #}
+{% macro notice(flash) %}
+{% if flash and flash.get("err") %}
+<div class="notice error" role="alert">{{ flash.err }}</div>
+{% elif flash and flash.get("msg") %}
+<div class="notice" role="status">{{ flash.msg }}</div>
+{% endif %}
+{% endmacro %}
+
+{# A table whose rows come from the {% call %} body; shows an empty state when the body has no rows.
+   {% call table(["Order", "Status"]) %}{% for o in orders %}<tr><td>...</td></tr>{% endfor %}{% endcall %}
+   A header starting with "#" is right-aligned for numbers: "#Total". #}
+{% macro table(headers, empty="Nothing here yet.") %}
+{% set rows = caller() %}
+{% if rows.strip() %}
+<div class="table-wrap">
+<table>
+  <thead><tr>{% for header in headers %}
+    {% if header.startswith("#") %}<th class="num" scope="col">{{ header[1:] }}</th>{% else %}<th scope="col">{{ header }}</th>{% endif %}
+  {% endfor %}</tr></thead>
+  <tbody>{{ rows }}</tbody>
+</table>
+</div>
+{% else %}
+<p class="empty">{{ empty }}</p>
+{% endif %}
+{% endmacro %}
+
+{# Coloured pill for an order / delivery / payment state, e.g. status_badge("Preparing"). #}
+{% macro status_badge(status) %}<span class="badge {{ status|lower }}">{{ status }}</span>{% endmacro %}
+
+{# 20px line icon (Lucide shapes) for a menu path; decorative, the link text carries the meaning. #}
+{% macro icon(path) %}
+{% set shapes = {
+  "/place-order": '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+  "/incoming-orders": '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  "/kitchen": '<path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 1.05-1.54 5 5 0 0 1 7.08 0A5.11 5.11 0 0 1 16.59 6 4 4 0 0 1 18 13.87V21H6Z"/><path d="M6 17h12"/>',
+  "/kitchen/menu": '<rect x="2" y="7" width="20" height="10" rx="5"/><circle cx="16" cy="12" r="2.5"/>',
+  "/deliveries": '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62L18.3 9.38a1 1 0 0 0-.78-.38H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
+  "/catalogue": '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M8 7h8"/><path d="M8 11h6"/>',
+  "/reports": '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+  "/logout": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+} %}
+<svg class="icon" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{{ shapes.get(path, '<circle cx="12" cy="12" r="9"/>')|safe }}</svg>
+{%- endmacro %}
+
+{# A one-button form that posts hidden fields, e.g. a Delete button in a table row. #}
+{% macro post_button(action, fields, label, css="btn small", confirm="") %}
+<form class="inline" method="post" action="{{ action }}">
+  {% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <button class="{{ css }}" type="submit"{% if confirm %} onclick="return confirm('{{ confirm }}')"{% endif %}>{{ label }}</button>
+</form>
+{% endmacro %}

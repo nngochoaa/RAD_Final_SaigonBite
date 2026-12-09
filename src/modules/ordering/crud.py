@@ -11,15 +11,6 @@ Conn = Optional[sqlite3.Connection]
 
 
 class CustomerRepository:
-    def find_all(self) -> List[Dict]:
-        return query_all(
-            """
-            SELECT c.*, lc.phone_number FROM customers c
-            LEFT JOIN local_customers lc ON lc.customer_id = c.customer_id
-            ORDER BY c.customer_type, c.full_name
-            """
-        )
-
     def find_by_id(self, customer_id: str, conn: Conn = None) -> Optional[Dict]:
         return query_one(
             """
@@ -31,6 +22,9 @@ class CustomerRepository:
             conn,
         )
 
+    def add_address(self, conn: sqlite3.Connection, address: Dict) -> None:
+        insert_row(conn, "delivery_addresses", address)
+
     def find_addresses(self, customer_id: str, conn: Conn = None) -> List[Dict]:
         return query_all(
             "SELECT * FROM delivery_addresses WHERE customer_id = ? ORDER BY is_default DESC, full_address",
@@ -40,7 +34,7 @@ class CustomerRepository:
 
 
 _ORDER_LIST_SQL = """
-    SELECT o.*, c.full_name AS customer_name, c.customer_type, h.name AS hub_name,
+    SELECT o.*, c.full_name AS customer_name, c.customer_type, c.preferred_language, h.name AS hub_name,
            p.method AS payment_method, p.status AS payment_status
     FROM orders o
     JOIN customers c ON c.customer_id = o.customer_id
@@ -59,8 +53,9 @@ class OrderRepository:
         rows = query_all("SELECT status, COUNT(*) AS total FROM orders GROUP BY status ORDER BY status")
         return {row["status"]: int(row["total"]) for row in rows}
 
-    def find_recent(self, limit: int = 20) -> List[Dict]:
-        return query_all(_ORDER_LIST_SQL + " ORDER BY o.placed_at DESC LIMIT ?", (limit,))
+    def count_for_hub(self, hub_id: str) -> Dict[str, int]:
+        rows = query_all("SELECT status, COUNT(*) AS total FROM orders WHERE hub_id = ? GROUP BY status", (hub_id,))
+        return {row["status"]: int(row["total"]) for row in rows}
 
     def find_by_hub_and_status(self, hub_id: str, statuses: Sequence[str]) -> List[Dict]:
         marks = ", ".join("?" * len(statuses))
@@ -74,7 +69,14 @@ class OrderRepository:
         if not order_ids:
             return {}
         marks = ", ".join("?" * len(order_ids))
-        rows = query_all(f"SELECT * FROM order_items WHERE order_id IN ({marks}) ORDER BY order_item_id", tuple(order_ids))
+        rows = query_all(
+            f"""
+            SELECT oi.*, hmi.availability FROM order_items oi
+            LEFT JOIN hub_menu_items hmi ON hmi.hub_menu_item_id = oi.hub_menu_item_id
+            WHERE oi.order_id IN ({marks}) ORDER BY oi.order_item_id
+            """,
+            tuple(order_ids),
+        )
         grouped: Dict[str, List[Dict]] = {}
         for row in rows:
             grouped.setdefault(row["order_id"], []).append(row)
@@ -84,26 +86,32 @@ class OrderRepository:
         """Columns match the Order entity, so callers can do Order(**row)."""
         return query_one(f"SELECT {_ORDER_COLUMNS} FROM orders WHERE order_id = ?", (order_id,), conn)
 
+    def find_pending_placed_before(self, hub_id: str, cutoff: str, conn: Conn = None) -> List[Dict]:
+        """A-10: Pending orders at the hub placed at or before the cutoff time. Columns match the Order entity."""
+        return query_all(f"SELECT {_ORDER_COLUMNS} FROM orders WHERE hub_id = ? AND status = 'Pending' AND placed_at <= ?",
+                         (hub_id, cutoff), conn)
+
     def insert(self, conn: sqlite3.Connection, order: Dict, items: List[Dict]) -> None:
         insert_row(conn, "orders", order)
         for item in items:
             insert_row(conn, "order_items", item)
 
     def save_progress(self, conn: sqlite3.Connection, order) -> None:
-        """Persist the fields UC2/UC3 change on an Order entity."""
+        """Persist the fields UC2, UC3 and UC4 change on an Order entity."""
         conn.execute(
             """
-            UPDATE orders SET status = ?, accepted_at = ?, preparation_started_at = ?, ready_at = ?, rejection_reason = ?
+            UPDATE orders SET status = ?, accepted_at = ?, preparation_started_at = ?, ready_at = ?, delivered_at = ?,
+                              rejection_reason = ?
             WHERE order_id = ?
             """,
-            (order.status.value, order.accepted_at, order.preparation_started_at, order.ready_at,
+            (order.status.value, order.accepted_at, order.preparation_started_at, order.ready_at, order.delivered_at,
              order.rejection_reason, order.order_id),
         )
 
 
 class VoucherRepository:
-    def find_active(self) -> List[Dict]:
-        return query_all("SELECT * FROM vouchers WHERE is_active = 1 ORDER BY code")
+    def find_active(self, conn: Conn = None) -> List[Dict]:
+        return query_all("SELECT * FROM vouchers WHERE is_active = 1 ORDER BY code", (), conn)
 
     def find_by_code(self, code: str, conn: Conn = None) -> Optional[Dict]:
         """Columns match the Voucher entity."""
@@ -139,6 +147,18 @@ class PaymentRepository:
 
     def insert(self, conn: sqlite3.Connection, payment: Dict) -> None:
         insert_row(conn, "payments", payment)
+
+    def save_collection(self, conn: sqlite3.Connection, payment) -> None:
+        """UC4: persist the COD cash a shipper recorded (FR-19, FR-20)."""
+        conn.execute(
+            """
+            UPDATE payments SET status = ?, amount_collected = ?, collected_by_shipper_id = ?, collected_at = ?, paid_at = ?,
+                                discrepancy_reason = ?, office_review_required = ?
+            WHERE payment_id = ?
+            """,
+            (payment.status.value, payment.amount_collected, payment.collected_by_shipper_id, payment.collected_at,
+             payment.paid_at, payment.discrepancy_reason, int(payment.office_review_required), payment.payment_id),
+        )
 
     def mark_refunded(self, conn: sqlite3.Connection, payment_id: str, amount: float, now: str) -> None:
         conn.execute(

@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS foreign_tourists (
     customer_id         VARCHAR(255) PRIMARY KEY,
     nationality         VARCHAR(255) NOT NULL,
     passport_number     VARCHAR(255) NOT NULL,
+    email               VARCHAR(255) NOT NULL UNIQUE,  -- tourists register and sign in with it (no Vietnamese phone)
     hotel_name          VARCHAR(255),
     preferred_currency  VARCHAR(255) NOT NULL DEFAULT 'VND',
     FOREIGN KEY (customer_id) REFERENCES customers(customer_id) ON DELETE CASCADE
@@ -74,6 +75,28 @@ CREATE TABLE IF NOT EXISTS shippers (
     shipper_id          VARCHAR(255) PRIMARY KEY,
     full_name           VARCHAR(255) NOT NULL,
     phone_number        VARCHAR(255) NOT NULL UNIQUE
+);
+
+-- Back-office actors from the CRUD Check (sign-in accounts for permissions, NFR-02)
+CREATE TABLE IF NOT EXISTS managers (
+    manager_id          VARCHAR(255) PRIMARY KEY,
+    full_name           VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS office_staff (
+    office_staff_id     VARCHAR(255) PRIMARY KEY,
+    full_name           VARCHAR(255) NOT NULL
+);
+
+-- Sign-in accounts ("Manage user accounts"). person_id is the id in the role's own table
+-- (customers, kitchen_staff, shippers, admins, managers, office_staff); the app checks it exists.
+CREATE TABLE IF NOT EXISTS user_accounts (
+    username            VARCHAR(255) PRIMARY KEY,
+    password_hash       VARCHAR(255) NOT NULL,
+    role                VARCHAR(255) NOT NULL CHECK (role IN ('customer', 'kitchen_staff', 'shipper', 'admin', 'manager', 'office_staff')),
+    person_id           VARCHAR(255) NOT NULL,
+    is_active           INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    UNIQUE (role, person_id)
 );
 
 -- ---------------------------------------------------------------------------
@@ -208,7 +231,7 @@ CREATE TABLE IF NOT EXISTS payments (
     order_id                VARCHAR(255) NOT NULL UNIQUE,
     collected_by_shipper_id VARCHAR(255),
     method                  VARCHAR(255) NOT NULL CHECK (method IN ('COD', 'Online')),
-    status                  VARCHAR(255) NOT NULL CHECK (status IN ('Unpaid', 'Paid', 'Refunded')),
+    status                  VARCHAR(255) NOT NULL CHECK (status IN ('Unpaid', 'Paid', 'Discrepancy', 'Refunded')),
     amount_due              REAL NOT NULL CHECK (amount_due >= 0),
     amount_collected        REAL CHECK (amount_collected >= 0),
     transaction_ref         VARCHAR(255),

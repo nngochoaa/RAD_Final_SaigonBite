@@ -35,6 +35,14 @@ class Hub:
     def is_accepting_orders(self) -> bool:
         return self.active_workload < self.capacity_limit
 
+    def ensure_accepting_orders(self) -> None:
+        """FR-13, A-03: a hub at its capacity limit takes no new orders until one is marked Ready."""
+        if not self.is_accepting_orders():
+            raise DomainError(
+                f"{self.name} is at capacity ({self.active_workload}/{self.capacity_limit} orders). "
+                "The order stays Pending: accept it when an order is marked Ready, or reject it with a reason."
+            )
+
     def is_delivery_eligible(self, distance_km: float) -> bool:
         return distance_km <= self.max_delivery_distance_km
 

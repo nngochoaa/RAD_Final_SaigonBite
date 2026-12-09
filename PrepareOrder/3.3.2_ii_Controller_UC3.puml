@@ -1,0 +1,72 @@
+@startuml UC3_ii_Controller
+title UC3 - ii. Controller\nPrepare an Order and Mark It Ready | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+hide circle
+hide empty members
+
+class OrderPreparationController <<controller>> {
+  -orders: OrderRepository
+  -hubs: HubRepository
+  -hubItems: HubMenuItemRepository
+  -stockIssues: StockIssueRepository
+  -transaction: UnitOfWork
+  -notifications: OrderNotificationGateway
+  -shippers: ShipperDispatchGateway
+  -officeReview: OfficeReviewGateway
+  -hubOrdering: HubOrderingGateway
+  --
+  +openActiveOrdersQueue(staff: KitchenStaff, hubId: UUID): ActiveOrderQueue
+  +selectOrder(staff: KitchenStaff, orderId: UUID): PreparationOrderDetails
+  +startPreparation(staff: KitchenStaff, orderId: UUID): PreparationResult
+  +markOrderReady(staff: KitchenStaff, orderId: UUID): PreparationResult
+  +flagOrderForReview(staff: KitchenStaff, orderId: UUID, itemId: UUID, reason: String): PreparationResult
+  -requireAssignedHub(staff: KitchenStaff, hubId: UUID): void
+  -buildOrderDetails(order: Order): PreparationOrderDetails
+}
+
+class ActiveOrderQueue <<DTO>> {
+  +hubId: UUID {readOnly}
+  +orders: List<PreparationOrderDetails> {readOnly}
+  +activeWorkload: Integer {readOnly}
+}
+
+class PreparationOrderDetails <<DTO>> {
+  +orderId: UUID {readOnly}
+  +status: OrderStatus {readOnly}
+  +acceptedAt: DateTime {readOnly}
+  +items: List<PreparationItemDetails> {readOnly}
+  +preparationPaused: Boolean {readOnly}
+}
+
+class PreparationItemDetails <<DTO>> {
+  +orderItemId: UUID {readOnly}
+  +itemNameAtOrder: String {readOnly}
+  +quantity: Integer {readOnly}
+  +hasOpenStockIssue: Boolean {readOnly}
+}
+
+class PreparationResult <<DTO>> {
+  +orderId: UUID {readOnly}
+  +code: PreparationResultCode {readOnly}
+  +newStatus: OrderStatus [0..1] {readOnly}
+  +updatedWorkload: Integer [0..1] {readOnly}
+  +hubAcceptingOrders: Boolean [0..1] {readOnly}
+}
+
+OrderPreparationController ..> ActiveOrderQueue : returns
+OrderPreparationController ..> PreparationOrderDetails : returns
+OrderPreparationController ..> PreparationResult : returns
+ActiveOrderQueue "1" *-- "0..*" PreparationOrderDetails
+PreparationOrderDetails "1" *-- "1..*" PreparationItemDetails
+@enduml

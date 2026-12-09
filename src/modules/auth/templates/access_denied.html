@@ -1,0 +1,14 @@
+{% extends "shared/base.html" %}
+{% set title = "Please sign in" if status_code == 401 else "Not allowed" %}
+{% set active_path = "" %}
+{% block content %}
+<div class="card auth-card">
+  <h1>{{ title }}</h1>
+  <div class="notice error" role="alert">{{ message }}</div>
+  {% if user %}
+  <a class="btn large" href="/">Back to my pages</a>
+  {% else %}
+  <a class="btn large" href="/login">Sign in</a>
+  {% endif %}
+</div>
+{% endblock %}

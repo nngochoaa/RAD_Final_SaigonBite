@@ -1,0 +1,13 @@
+@startsalt
+!option handwritten true
+scale 1.6
+{+
+  <b>UC6 Produce Management Reports - sketch (Trần Hoàng Khải 523V0003)
+  ==
+  { [Sales] | [Hub workload] | [Delivery performance] }
+  { "start date" | "end date" | [Generate report] }
+  { [ total ] | [ total ] | [ total ] }
+  {+ <i>chart / bars by status
+  <i>table: date | item | net sales }
+}
+@endsalt

@@ -1,0 +1,149 @@
+@startuml UC2_Sequence_Diagram
+title UC2 - 3.2.4 Multilayer Sequence Diagram\nConfirm or Reject an Incoming Order | 524K0008
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam roundCorner 4
+skinparam sequenceMessageAlign left
+skinparam sequence {
+  ParticipantBackgroundColor #E8EEF6
+  ParticipantBorderColor #3E4A5C
+  ActorBorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  LifeLineBorderColor #8A96A8
+  GroupBorderColor #3E4A5C
+  GroupHeaderFontColor #1F3864
+  DividerBackgroundColor #DCE6F2
+}
+autonumber
+
+actor "Kitchen Staff" as Actor
+boundary ":IncomingOrderView" as View
+control ":IncomingOrderController" as Ctrl
+entity "staff:KitchenStaff" as Staff
+entity "hub:Hub" as Hub
+entity "order:Order" as Order
+entity "hmi:HubMenuItem" as HMI
+entity "payment:Payment" as Pay
+participant ":UnitOfWork" as TX
+participant ":HubRepository" as HubRepo
+participant ":OrderRepository" as OrderRepo
+participant ":HubMenuItemRepository" as HmiRepo
+participant ":OrderNotificationGateway" as Notify
+participant ":RefundGateway" as Refund
+participant ":HubOrderingGateway" as HubOrd
+
+note over HubRepo, HmiRepo
+  "x = op()" shows the value returned by op().
+  Decisions run in one transaction; the hub
+  is locked before the order (A-03).
+end note
+
+== 1. Open the incoming orders queue (FR-10) ==
+Actor -> View : openQueue(hubId)
+View -> Ctrl : openIncomingOrdersQueue(staff, hubId)
+Ctrl -> Ctrl : requireAssignedHub(staff, hubId)
+Ctrl -> Staff : assignedHubId = getAssignedHubId()
+Ctrl -> HubRepo : hub = findById(hubId)
+Ctrl -> OrderRepo : pendingOrders = findPendingByHub(hubId)
+loop for each order in pendingOrders
+  Ctrl -> Ctrl : buildOrderDetails(order, hub)
+end
+Ctrl -> Hub : activeWorkload = getActiveWorkload(),\ncapacityLimit = getCapacityLimit()
+Ctrl --> View : queue: IncomingOrderQueue
+alt queue is empty (1.1)
+  View --> Actor : displayEmptyQueue()
+else Pending orders exist
+  View --> Actor : displayPendingOrders(orderList, activeWorkload, capacityLimit)
+end
+
+== 2. Select an order and check it (FR-11, A-03) ==
+Actor -> View : selectOrder(orderId)
+View -> Ctrl : selectOrder(staff, orderId)
+Ctrl -> OrderRepo : order = findById(orderId)
+group buildOrderDetails(order, hub)
+  Ctrl -> Order : items = getItems()
+  Ctrl -> HmiRepo : hubMenuItems = findByHubAndItems(hubId, menuItemIds of items)
+  loop for each hmi in hubMenuItems
+    Ctrl -> HMI : available = isAvailable()
+  end
+  Ctrl -> Order : distanceKm = getDistanceKm()
+  Ctrl -> Hub : deliveryEligible = isDeliveryEligible(distanceKm),\nremainingCapacity = getRemainingCapacity()
+end
+Ctrl --> View : details: OrderDetails
+View --> Actor : displayOrderDetails(orderDetails, itemAvailability,\ndeliveryEligibility, remainingCapacity)
+
+== 3. Accept the order (FR-11, FR-13, A-03) ==
+opt Kitchen Staff selects Accept
+  Actor -> View : confirmAcceptance()
+  View -> Ctrl : acceptOrder(staff, orderId)
+  Ctrl -> TX : begin()
+  Ctrl -> HubRepo : hub = findByIdForUpdate(hubId)
+  Ctrl -> OrderRepo : order = findByIdForUpdate(orderId)
+  Ctrl -> Order : pending = isPending()
+  Ctrl -> Hub : remainingCapacity = getRemainingCapacity()
+  alt pending = false (2.1b)
+    Ctrl -> TX : rollback()
+    Ctrl --> View : result(NOT_PENDING)
+    View --> Actor : orderStatusConflictError()
+  else remainingCapacity = 0 (2.1a)
+    Ctrl -> TX : rollback()
+    Ctrl --> View : result(HUB_AT_CAPACITY)
+    View --> Actor : hubAtCapacityNotice()
+  else Pending and capacity available
+    Ctrl -> Order : accept(now)
+    note right of Order : ensurePending();\nstatus = Accepted, acceptedAt = now
+    Ctrl -> OrderRepo : save(order)
+    Ctrl -> TX : commit()
+    Ctrl -> Hub : updatedWorkload = getActiveWorkload(),\nhubAcceptingOrders = isAcceptingOrders()
+    Ctrl ->> Notify : notifyAccepted(order.getCustomerId(), orderId)
+    opt hubAcceptingOrders = false (capacity limit reached, FR-13)
+      Ctrl ->> HubOrd : publishAtCapacity(hubId)
+    end
+    Ctrl --> View : result(ACCEPTED, updatedWorkload, hubAcceptingOrders)
+    View --> Actor : confirmOrderAccepted(orderId, updatedWorkload, hubAcceptingOrders)
+  end
+end
+
+== 4. Reject the order (FR-11, FR-12, FR-16, FR-30) ==
+opt Kitchen Staff selects Reject or receives hubAtCapacityNotice
+  Actor -> View : submitRejection(reason, itemIds)
+  View -> Ctrl : rejectOrder(staff, orderId, reason, itemIds)
+  loop reason is blank (3.1b)
+    Ctrl --> View : result(REASON_REQUIRED)
+    View --> Actor : blankReasonError()
+    Actor -> View : submitRejection(reason, itemIds)
+    View -> Ctrl : rejectOrder(staff, orderId, reason, itemIds)
+  end
+  Ctrl -> TX : begin()
+  Ctrl -> HubRepo : hub = findByIdForUpdate(hubId)
+  Ctrl -> OrderRepo : order = findByIdForUpdate(orderId)
+  Ctrl -> Order : pending = isPending()
+  alt pending = false (2.1b)
+    Ctrl -> TX : rollback()
+    Ctrl --> View : result(NOT_PENDING)
+    View --> Actor : orderStatusConflictError()
+  else order still Pending
+    Ctrl -> Order : reject(reason)
+    note right of Order : ensurePending();\nstatus = Rejected, rejectionReason = reason
+    opt itemIds not empty: stockout (3.1a)
+      Ctrl -> HmiRepo : hubMenuItems = findByHubAndItems(hubId, itemIds)
+      loop for each hmi in hubMenuItems
+        Ctrl -> HMI : markUnavailable(now)
+      end
+      Ctrl -> HmiRepo : saveAll(hubMenuItems)
+    end
+    Ctrl -> OrderRepo : save(order)
+    Ctrl -> TX : commit()
+    Ctrl ->> Notify : notifyRejected(order.getCustomerId(), orderId, reason)
+    Ctrl -> Order : payment = getPayment()
+    Ctrl -> Pay : paidOnline = isPaidOnline()
+    opt paidOnline = true (FR-30)
+      Ctrl ->> Refund : initiateRefund(payment.getPaymentId())
+    end
+    Ctrl --> View : result(REJECTED)
+    View --> Actor : confirmOrderRejected(orderId)
+  end
+end
+@enduml

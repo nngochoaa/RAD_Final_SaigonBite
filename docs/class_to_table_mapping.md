@@ -12,7 +12,7 @@
 |---|---|---|---|---|---|
 | 1 | `Customer` *(abstract)* | `customers` | `customer_id` | — | Supertype table trong chiến lược **Class Table Inheritance**; chứa `customer_type` (`LOCAL` / `FOREIGN_TOURIST`) |
 | 2 | `LocalCustomer` | `local_customers` | `customer_id` | `customer_id → customers(customer_id)` | Subtype 1:1 với `customers` (`ON DELETE CASCADE`); thuộc tính riêng: `phone_number`, `district`, `loyalty_points` |
-| 3 | `ForeignTourist` | `foreign_tourists` | `customer_id` | `customer_id → customers(customer_id)` | Subtype 1:1 với `customers` (`ON DELETE CASCADE`); thuộc tính riêng: `nationality`, `passport_number`, `hotel_name`, `preferred_currency` |
+| 3 | `ForeignTourist` | `foreign_tourists` | `customer_id` | `customer_id → customers(customer_id)` | Subtype 1:1 với `customers` (`ON DELETE CASCADE`); thuộc tính riêng: `nationality`, `passport_number`, `email` (UNIQUE, dùng để đăng nhập), `hotel_name`, `preferred_currency` |
 | 4 | `DeliveryAddress` | `delivery_addresses` | `address_id` | `customer_id → customers(customer_id)` | Lưu các địa chỉ giao hàng đã lưu của khách hàng (UC1) |
 | 5 | `Admin` | `admins` | `admin_id` | — | Tác nhân quản trị catalogue (UC5) |
 | 6 | `Hub` | `hubs` | `hub_id` | — | Bếp trung tâm / điểm điều phối; `activeWorkload` và `acceptingOrders` là thuộc tính suy diễn (derived) không lưu cứng |
@@ -29,6 +29,8 @@
 | 17 | `Delivery` | `deliveries` | `delivery_id` | `order_id → orders(order_id)` *(UNIQUE)*, `shipper_id → shippers(shipper_id)` | Quan hệ `0..1` với `Order`; lưu thời điểm nhận đơn, giao thành công/thất bại, số lần liên hệ (UC4, UC6) |
 | 18 | `StockIssue` | `stock_issues` | `issue_id` | `order_item_id → order_items(order_item_id)`, `reported_by_staff_id → kitchen_staff(staff_id)` | Sự cố thiếu nguyên liệu do `KitchenStaff` báo trên `OrderItem`; khi `review_status = 'Open'`, đơn bị tạm dừng chuẩn bị (UC3) |
 | 19 | `ItemRefund` | `item_refunds` | `refund_id` | `order_item_id → order_items(order_item_id)` | Ghi nhận hoàn tiền từng món sau khi giao để tính doanh thu thuần (`netSalesRevenue`) trong UC6 |
+| 20 | `Manager` | `managers` | `manager_id` | — | Tác nhân chỉ đọc báo cáo quản trị (UC6); tài khoản đăng nhập theo bảng quyền CRUD Check |
+| 21 | `OfficeStaff` | `office_staff` | `office_staff_id` | — | Nhân viên văn phòng xử lý khiếu nại, hoàn tiền, lệch tiền COD (supporting UC); tài khoản đăng nhập theo CRUD Check |
 
 > **Ghi chú về lớp không persistent (Transient / Boundary / Control / External Ports):**
 > - Các lớp View (`PlaceOrderView`, `IncomingOrderView`, ...), Controller (`PlaceOrderController`, ...), DTO (`CartSummaryDTO`, `SalesReport`, ...), Repository / `UnitOfWork`, và External Service Ports (`OnlinePaymentGateway`, `DistanceCalculationGateway`, `OrderNotificationGateway`, ...) không map thành bảng DB.

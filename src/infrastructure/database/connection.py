@@ -10,7 +10,7 @@ import re
 import sqlite3
 from decimal import Decimal
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Set
 
 from infrastructure.config import settings
 from infrastructure.config.settings import DB_PATH, SCHEMA_PATH, SEED_PATH
@@ -65,27 +65,90 @@ def _statements(path: Path) -> List[str]:
     return [s.strip() for s in re.split(r";\s*$", text, flags=re.MULTILINE) if s.strip()]
 
 
-def ensure_database_initialized(db_path: Optional[Path] = None) -> None:
-    """Create the tables from schema.sql and load seed.sql the first time the app starts."""
+def _existing_tables(conn) -> Set[str]:
     if MYSQL is not None:
-        conn = get_connection()
-        try:
-            if conn.execute("SHOW TABLES LIKE 'hubs'").fetchone() is None:
-                for statement in _statements(SCHEMA_PATH) + _statements(SEED_PATH):
-                    conn.execute(statement)
-                conn.commit()
-        finally:
-            conn.close()
+        return {next(iter(row.values())) for row in conn.execute("SHOW TABLES").fetchall()}
+    return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+
+
+def _table_of(statement: str) -> str:
+    """The table a CREATE TABLE / CREATE INDEX ... ON / INSERT INTO statement writes to."""
+    match = re.match(r"(?:CREATE TABLE IF NOT EXISTS|CREATE INDEX \w+ ON|INSERT INTO)\s+(\w+)", statement, re.IGNORECASE)
+    return match.group(1) if match else ""
+
+
+# Columns added to schema.sql after databases were already made: (table, column, definition, backfill).
+# Added as nullable, since old rows have no value; the app checks the rule for new rows.
+ADDED_COLUMNS = [
+    ("foreign_tourists", "email", "VARCHAR(255)", [
+        ("UPDATE foreign_tourists SET email = ? WHERE customer_id = ?", ("emily.carter@example.com", "cust-tour-01")),
+        ("UPDATE foreign_tourists SET email = ? WHERE customer_id = ?", ("kenji.takahashi@example.com", "cust-tour-02")),
+    ]),
+]
+
+
+def _columns(conn, table: str) -> Set[str]:
+    if MYSQL is not None:
+        return {row["Field"] for row in conn.execute(f"SHOW COLUMNS FROM {table}").fetchall()}
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _allow_discrepancy_payments(conn) -> None:
+    """UC4 3.2a added the 'Discrepancy' payment status; widen the status CHECK of payments tables made before it."""
+    if MYSQL is not None:
+        checks = conn.execute(
+            """
+            SELECT cc.CONSTRAINT_NAME AS name FROM information_schema.CHECK_CONSTRAINTS cc
+            JOIN information_schema.TABLE_CONSTRAINTS tc
+              ON tc.CONSTRAINT_SCHEMA = cc.CONSTRAINT_SCHEMA AND tc.CONSTRAINT_NAME = cc.CONSTRAINT_NAME
+            WHERE cc.CONSTRAINT_SCHEMA = DATABASE() AND tc.TABLE_NAME = 'payments'
+              AND cc.CHECK_CLAUSE LIKE '%Refunded%' AND cc.CHECK_CLAUSE NOT LIKE '%Discrepancy%'
+            """
+        ).fetchall()
+        for check in checks:
+            conn.execute(f"ALTER TABLE payments DROP CHECK `{check['name']}`")
+            conn.execute("ALTER TABLE payments ADD CHECK (status IN ('Unpaid', 'Paid', 'Discrepancy', 'Refunded'))")
         return
+    if "Discrepancy" in conn.execute("SELECT sql FROM sqlite_master WHERE name = 'payments'").fetchone()[0]:
+        return
+    # SQLite cannot alter a CHECK: rebuild the table from schema.sql and copy the rows (no table references payments).
+    statements = [s for s in _statements(SCHEMA_PATH) if _table_of(s) == "payments"]
+    columns = ", ".join(row[1] for row in conn.execute("PRAGMA table_info(payments)").fetchall())
+    conn.execute("ALTER TABLE payments RENAME TO payments_before_discrepancy")
+    conn.execute(statements[0])  # CREATE TABLE
+    conn.execute(f"INSERT INTO payments ({columns}) SELECT {columns} FROM payments_before_discrepancy")
+    conn.execute("DROP TABLE payments_before_discrepancy")
+    for statement in statements[1:]:  # its indexes went with the old table
+        conn.execute(statement)
+
+
+def ensure_database_initialized(db_path: Optional[Path] = None) -> None:
+    """Create every table from schema.sql that the database lacks, with its rows from seed.sql.
+
+    A new database gets everything; an older one also gets tables added to schema.sql since it was made.
+    Columns listed in ADDED_COLUMNS are added to older tables that lack them.
+    shortcut: other column changes are not applied (reset the database for those);
+    switch to a migration tool such as Alembic once the schema changes often.
+    """
     path = db_path or DEFAULT_DB_PATH
-    if not path.exists():
+    if MYSQL is None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        conn = get_connection(path)
-        try:
-            conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
-            conn.executescript(SEED_PATH.read_text(encoding="utf-8"))
-        finally:
-            conn.close()
+    conn = get_connection(path)
+    try:
+        existing = _existing_tables(conn)
+        for statement in _statements(SCHEMA_PATH) + _statements(SEED_PATH):
+            if _table_of(statement) not in existing:
+                conn.execute(statement)
+        for table, column, definition, backfill in ADDED_COLUMNS:
+            if table in existing and column not in _columns(conn, table):
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+                for sql, params in backfill:
+                    conn.execute(sql, params)
+        if "payments" in existing:
+            _allow_discrepancy_payments(conn)
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def _plain(value):

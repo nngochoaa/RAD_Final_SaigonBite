@@ -1,0 +1,303 @@
+@startuml UC2_Final_Design_Class_Diagram
+title UC2 - 3.2.5 Final Design Class Diagram\nConfirm or Reject an Incoming Order | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam roundCorner 4
+skinparam nodesep 20
+skinparam ranksep 60
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+skinparam package {
+  BorderColor #5A6B82
+}
+hide circle
+hide empty members
+top to bottom direction
+
+' ===================== UI (VIEW) =====================
+package "UI (View)" {
+  class IncomingOrderView <<view>> {
+    -controller: IncomingOrderController
+    -staff: KitchenStaff
+    -selectedOrderId: UUID [0..1]
+    --
+    +openQueue(hubId: UUID): void
+    +selectOrder(orderId: UUID): void
+    +confirmAcceptance(): void
+    +submitRejection(reason: String, itemIds: Set<UUID>): void
+    -showQueue(queue: IncomingOrderQueue): void
+    -showOrderDetails(details: OrderDetails): void
+    -showDecisionResult(result: OrderDecisionResult): void
+  }
+}
+
+' ===================== CONTROLLER =====================
+package "Controller" {
+  class IncomingOrderController <<controller>> {
+    -orders: OrderRepository
+    -hubs: HubRepository
+    -hubItems: HubMenuItemRepository
+    -transaction: UnitOfWork
+    -notifications: OrderNotificationGateway
+    -refunds: RefundGateway
+    -hubOrdering: HubOrderingGateway
+    --
+    +openIncomingOrdersQueue(staff: KitchenStaff, hubId: UUID): IncomingOrderQueue
+    +selectOrder(staff: KitchenStaff, orderId: UUID): OrderDetails
+    +acceptOrder(staff: KitchenStaff, orderId: UUID): OrderDecisionResult
+    +rejectOrder(staff: KitchenStaff, orderId: UUID, reason: String, itemIds: Set<UUID>): OrderDecisionResult
+    -requireAssignedHub(staff: KitchenStaff, hubId: UUID): void
+    -buildOrderDetails(order: Order, hub: Hub): OrderDetails
+  }
+
+  class IncomingOrderQueue <<DTO>> {
+    +hubId: UUID {readOnly}
+    +orders: List<OrderDetails> {readOnly}
+    +activeWorkload: Integer {readOnly}
+    +capacityLimit: Integer {readOnly}
+  }
+
+  class OrderDetails <<DTO>> {
+    +orderId: UUID {readOnly}
+    +placedAt: DateTime {readOnly}
+    +deliveryAddress: String {readOnly}
+    +items: List<OrderItemDetails> {readOnly}
+    +deliveryEligible: Boolean {readOnly}
+    +remainingCapacity: Integer {readOnly}
+  }
+
+  class OrderItemDetails <<DTO>> {
+    +menuItemId: UUID {readOnly}
+    +itemNameAtOrder: String {readOnly}
+    +quantity: Integer {readOnly}
+    +available: Boolean {readOnly}
+  }
+
+  class OrderDecisionResult <<DTO>> {
+    +orderId: UUID {readOnly}
+    +code: OrderDecisionCode {readOnly}
+    +updatedWorkload: Integer [0..1] {readOnly}
+    +hubAcceptingOrders: Boolean [0..1] {readOnly}
+  }
+
+  enum OrderDecisionCode <<enumeration>> {
+    ACCEPTED
+    REJECTED
+    NOT_PENDING
+    HUB_AT_CAPACITY
+    REASON_REQUIRED
+  }
+
+  IncomingOrderQueue "1" *-- "0..*" OrderDetails
+  OrderDetails "1" *-- "1..*" OrderItemDetails
+  OrderDecisionResult ..> OrderDecisionCode
+}
+
+' ===================== DOMAIN =====================
+package "Domain" {
+  class KitchenStaff <<domain>> {
+    -staffId: UUID
+    -fullName: String
+    --
+    +getAssignedHubId(): UUID
+  }
+
+  abstract class Customer <<domain>> {
+    -customerId: UUID
+    -fullName: String
+    -preferredLanguage: String
+    --
+    +getCustomerId(): UUID
+    +getPreferredLanguage(): String
+  }
+
+  class Hub <<domain>> {
+    -hubId: UUID
+    -name: String
+    -capacityLimit: Integer
+    -maxDeliveryDistanceKm: Decimal
+    -/activeWorkload: Integer {readOnly}
+    -/acceptingOrders: Boolean {readOnly}
+    --
+    +getHubId(): UUID
+    +getCapacityLimit(): Integer
+    +getActiveWorkload(): Integer
+    +getRemainingCapacity(): Integer
+    +isAcceptingOrders(): Boolean
+    +isDeliveryEligible(distanceKm: Decimal): Boolean
+  }
+
+  class Order <<domain>> {
+    -orderId: UUID
+    -status: OrderStatus
+    -placedAt: DateTime
+    -deliveryAddress: String
+    -distanceKm: Decimal
+    -acceptedAt: DateTime [0..1]
+    -rejectionReason: String [0..1]
+    --
+    +getOrderId(): UUID
+    +getPlacedAt(): DateTime
+    +getDeliveryAddress(): String
+    +getDistanceKm(): Decimal
+    +isPending(): Boolean
+    +getItems(): List<OrderItem>
+    +getCustomerId(): UUID
+    +getPayment(): Payment
+    +accept(at: DateTime): void
+    +reject(reason: String): void
+    +getRejectionReason(): String [0..1]
+    -ensurePending(): void
+  }
+
+  class OrderItem <<domain>> {
+    -orderItemId: UUID
+    -itemNameAtOrder: String
+    -quantity: Integer
+    --
+    +getItemNameAtOrder(): String
+    +getQuantity(): Integer
+    +getMenuItemId(): UUID
+  }
+
+  class Payment <<domain>> {
+    -paymentId: UUID
+    -method: PaymentMethod
+    -status: PaymentStatus
+    -amountDue: Decimal
+    --
+    +getPaymentId(): UUID
+    +isPaidOnline(): Boolean
+  }
+
+  class HubMenuItem <<domain>> {
+    -availability: ItemAvailability
+    -updatedAt: DateTime
+    --
+    +isAvailable(): Boolean
+    +markUnavailable(at: DateTime): void
+  }
+
+  class MenuItem <<domain>> {
+    -menuItemId: UUID
+    -name: String
+    --
+    +getMenuItemId(): UUID
+    +getName(): String
+  }
+
+  enum OrderStatus <<enumeration>> {
+    Pending
+    Accepted
+    Rejected
+    …
+  }
+
+  enum PaymentMethod <<enumeration>> {
+    COD
+    Online
+  }
+
+  enum PaymentStatus <<enumeration>> {
+    Unpaid
+    Paid
+    …
+  }
+
+  enum ItemAvailability <<enumeration>> {
+    Available
+    Unavailable
+  }
+
+  KitchenStaff "0..*" -- "1" Hub : assigned to
+  Customer "1" -- "0..*" Order : places
+  Hub "1" -- "0..*" Order : receives
+  Order "1" -- "1" Payment : has
+  Order "1" *-- "1..*" OrderItem : contains
+  Hub "1" -- "0..*" HubMenuItem : offers
+  HubMenuItem "0..*" -- "1" MenuItem : refers to
+  OrderItem "0..*" -- "1" MenuItem : ordered item
+
+  Order ..> OrderStatus
+  Payment ..> PaymentMethod
+  Payment ..> PaymentStatus
+  HubMenuItem ..> ItemAvailability
+}
+
+' ===================== DATA ACCESS =====================
+package "Data Access" {
+  interface UnitOfWork <<interface>> {
+    +begin(): void
+    +commit(): void
+    +rollback(): void
+  }
+  interface OrderRepository <<repository>> {
+    +findPendingByHub(hubId: UUID): List<Order>
+    +findById(orderId: UUID): Order [0..1]
+    +findByIdForUpdate(orderId: UUID): Order [0..1]
+    +save(order: Order): void
+  }
+  interface HubRepository <<repository>> {
+    +findById(hubId: UUID): Hub [0..1]
+    +findByIdForUpdate(hubId: UUID): Hub [0..1]
+  }
+  interface HubMenuItemRepository <<repository>> {
+    +findByHubAndItems(hubId: UUID, itemIds: Set<UUID>): List<HubMenuItem>
+    +saveAll(items: List<HubMenuItem>): void
+  }
+}
+
+' ===================== EXTERNAL SERVICE PORTS =====================
+package "External Service Ports" {
+  interface OrderNotificationGateway <<interface>> {
+    +notifyAccepted(customerId: UUID, orderId: UUID): void
+    +notifyRejected(customerId: UUID, orderId: UUID, reason: String): void
+  }
+  interface RefundGateway <<interface>> {
+    +initiateRefund(paymentId: UUID): void
+  }
+  interface HubOrderingGateway <<interface>> {
+    +publishAtCapacity(hubId: UUID): void
+  }
+}
+
+' ===================== CROSS-LAYER RELATIONSHIPS =====================
+' View -> Controller
+IncomingOrderView "1" --> "1" IncomingOrderController : controller
+
+' Controller -> Data Access and Ports (navigable attributes, see controller attributes)
+IncomingOrderController --> "1" OrderRepository : orders
+IncomingOrderController --> "1" HubRepository : hubs
+IncomingOrderController --> "1" HubMenuItemRepository : hubItems
+IncomingOrderController --> "1" UnitOfWork : transaction
+IncomingOrderController --> "1" OrderNotificationGateway : notifications
+IncomingOrderController --> "1" RefundGateway : refunds
+IncomingOrderController --> "1" HubOrderingGateway : hubOrdering
+
+' Controller uses the domain layer (KitchenStaff, Hub, Order, HubMenuItem, Payment)
+IncomingOrderController ..> Order : uses
+IncomingOrderController ..> Hub : uses
+
+' Repositories load and save domain objects
+OrderRepository ..> Order : loads and saves
+HubRepository ..> Hub : loads
+HubMenuItemRepository ..> HubMenuItem : loads and saves
+
+note bottom of IncomingOrderController
+  acceptOrder / rejectOrder run in one UnitOfWork:
+  hub is locked before the order (A-03);
+  only a Pending order can be decided (FR-11);
+  a rejection needs a reason (FR-12) and may mark
+  hub items Unavailable (FR-16); a rejected online
+  payment is refunded (FR-30); a full hub is
+  published as at capacity (FR-13).
+end note
+@enduml

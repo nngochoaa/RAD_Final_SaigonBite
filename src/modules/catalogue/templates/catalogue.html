@@ -1,0 +1,99 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import notice, post_button, table %}
+{% set title = "Catalogue" %}
+{% set active_path = "/catalogue" %}
+{% block content %}
+{% set delete_confirm = "Delete this record? If it is used by past orders it will be archived instead." %}
+{% set active_brands = data.brands|rejectattr("is_archived")|list %}
+<div class="page-head"><h1>Catalogue</h1><p>Brands, shared menu items and what each hub offers</p></div>
+{{ notice(flash) }}
+
+<section class="card" aria-labelledby="brands-title">
+  <div class="card-head"><h3 id="brands-title">Brands</h3></div>
+  <form class="form-row" method="post" action="/catalogue/brand/save">
+    <div class="field grow"><label for="new-brand">New brand name</label><input id="new-brand" name="name" required></div>
+    <button class="btn" type="submit">Add brand</button>
+  </form>
+  {% call table(["Name", "Status", "Actions"]) %}
+  {% for b in data.brands %}
+  {% if b.is_archived %}
+  <tr><td class="muted">{{ b.name }}</td><td><span class="badge">Archived</span></td><td></td></tr>
+  {% else %}
+  {% set form_id = "brand-" ~ b.brand_id %}
+  <tr>
+    <td>
+      <form id="{{ form_id }}" method="post" action="/catalogue/brand/save"><input type="hidden" name="brand_id" value="{{ b.brand_id }}"></form>
+      <input form="{{ form_id }}" name="name" value="{{ b.name }}" required aria-label="Name of {{ b.name }}">
+    </td>
+    <td><span class="badge ok">Active</span></td>
+    <td><div class="actions"><button class="btn small" form="{{ form_id }}" type="submit">Save</button>
+      {{ post_button("/catalogue/brand/delete", {"brand_id": b.brand_id}, "Delete", "btn small danger", delete_confirm) }}</div></td>
+  </tr>
+  {% endif %}
+  {% endfor %}
+  {% endcall %}
+</section>
+
+<section class="card" aria-labelledby="items-title">
+  <div class="card-head"><h3 id="items-title">Menu items</h3></div>
+  <form class="form-row" method="post" action="/catalogue/item/save">
+    <div class="field"><label for="new-item-brand">Brand</label>
+      <select id="new-item-brand" name="brand_id" required>
+        <option value="">Choose brand</option>
+        {% for b in active_brands %}<option value="{{ b.brand_id }}">{{ b.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="new-item-name">Name</label><input id="new-item-name" name="name" required></div>
+    <div class="field grow"><label for="new-item-desc">Description</label><input id="new-item-desc" name="description"></div>
+    <div class="field"><label for="new-item-price">Base price (VND)</label>
+      <input id="new-item-price" class="price-input" name="base_price" type="number" min="1000" step="1000" required></div>
+    <button class="btn" type="submit">Add item</button>
+  </form>
+  {% call table(["Brand", "Name / description", "Base price", "On past orders", "Actions"]) %}
+  {% for m in data.menu_items %}
+  {% set history = "Yes" if m.has_order_history else "No" %}
+  {% if m.is_archived %}
+  <tr><td class="muted">{{ m.brand_name }}</td><td class="muted">{{ m.name }}</td><td class="muted">{{ m.base_price|vnd }}</td>
+    <td>{{ history }}</td><td><span class="badge">Archived</span></td></tr>
+  {% else %}
+  {% set form_id = "item-" ~ m.menu_item_id %}
+  <tr>
+    <td>
+      <form id="{{ form_id }}" method="post" action="/catalogue/item/save"><input type="hidden" name="menu_item_id" value="{{ m.menu_item_id }}"></form>
+      <select form="{{ form_id }}" name="brand_id" aria-label="Brand of {{ m.name }}">
+        {% for b in active_brands %}<option value="{{ b.brand_id }}"{% if b.brand_id == m.brand_id %} selected{% endif %}>{{ b.name }}</option>{% endfor %}
+      </select>
+    </td>
+    <td class="cell-stack">
+      <input form="{{ form_id }}" name="name" value="{{ m.name }}" required aria-label="Name of {{ m.name }}">
+      <input form="{{ form_id }}" name="description" value="{{ m.description }}" aria-label="Description of {{ m.name }}">
+    </td>
+    <td><input form="{{ form_id }}" class="price-input" name="base_price" type="number" min="1000" step="1000" required
+               value="{{ "%.0f"|format(m.base_price) }}" aria-label="Base price of {{ m.name }}"></td>
+    <td>{{ history }}</td>
+    <td><div class="actions"><button class="btn small" form="{{ form_id }}" type="submit">Save</button>
+      {{ post_button("/catalogue/item/delete", {"menu_item_id": m.menu_item_id}, "Delete", "btn small danger", delete_confirm) }}</div></td>
+  </tr>
+  {% endif %}
+  {% endfor %}
+  {% endcall %}
+</section>
+
+<section class="card" aria-labelledby="hubs-title">
+  <div class="card-head"><h3 id="hubs-title">Hub menus</h3><span class="muted">All hubs use the item's base price</span></div>
+  {% call table(["Menu item"] + data.hubs|map(attribute="name")|list) %}
+  {% for m in data.menu_items if not m.is_archived %}
+  <tr>
+    <td><strong>{{ m.name }}</strong><div class="muted">{{ m.brand_name }}</div></td>
+    {% for h in data.hubs %}
+    {% set fields = {"hub_id": h.hub_id, "menu_item_id": m.menu_item_id} %}
+    {% set availability = data.assignments.get((h.hub_id, m.menu_item_id)) %}
+    <td>{% if availability %}
+      <div class="actions"><span class="badge {{ "ok" if availability == "Available" else "warn" }}">{{ availability }}</span>
+        {{ post_button("/catalogue/hub-item/unassign", fields, "Remove", "btn small secondary") }}</div>
+    {%- else %}{{ post_button("/catalogue/hub-item/assign", fields, "Offer here", "btn small secondary") }}{% endif %}</td>
+    {% endfor %}
+  </tr>
+  {% endfor %}
+  {% endcall %}
+</section>
+{% endblock %}

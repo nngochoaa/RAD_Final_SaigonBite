@@ -1,0 +1,96 @@
+@startuml UC6_v_Design_Class_All_Layers
+title UC6 - v. Design Class Diagram (All Layers)\nProduce Management Reports | 523V0003
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+skinparam package {
+  BorderColor #5A6B82
+}
+hide circle
+hide empty members
+
+package "UI (View)" as P_View {
+  class ManagementReportView <<view>> {
+    -controller: ManagementReportController
+    -selectedType: ReportType [0..1]
+    -startDate: Date [0..1]
+    -endDate: Date [0..1]
+    --
+    +openReports(): void
+    +selectReportType(reportType: ReportType [0..1]): void
+    +setDateRange(startDate: Date, endDate: Date): void
+    +generateReport(): void
+    -showReportTypes(types: List<ReportType>): void
+    -showReportParameters(parameters: ReportParameters): void
+    -showValidationError(result: ValidationResult): void
+    -showSalesReport(report: SalesReport): void
+    -showHubWorkloadReport(report: HubWorkloadReport): void
+    -showDeliveryReport(report: DeliveryPerformanceReport): void
+    -showError(status: ReportStatus): void
+  }
+}
+
+package "Controller" as P_Controller {
+  class ManagementReportController <<controller>> {
+    -orders: OrderRepository
+    -hubs: HubRepository
+    -deliveries: DeliveryRepository
+    --
+    +getReportTypes(): List<ReportType>
+    +getReportParameters(reportType: ReportType [0..1]): ReportParameters
+    +validateDateRange(startDate: Date [0..1], endDate: Date [0..1]): ValidationResult
+    +generateSalesReport(startDate: Date, endDate: Date): SalesReport
+    +generateHubWorkloadReport(): HubWorkloadReport
+    +generateDeliveryPerformanceReport(startDate: Date, endDate: Date): DeliveryPerformanceReport
+    -groupSalesByDateAndItem(orders: List<Order>): SalesReport
+    -averageDuration(deliveries: List<Delivery>): Decimal [0..1]
+  }
+  class ReportParameters <<DTO>>
+  class ValidationResult <<DTO>>
+  class SalesReport <<DTO>>
+  class DailySales <<DTO>>
+  class ItemSales <<DTO>>
+  class HubWorkloadReport <<DTO>>
+  class HubWorkloadLine <<DTO>>
+  class DeliveryPerformanceReport <<DTO>>
+  SalesReport "1" *-- "0..*" DailySales
+  SalesReport "1" *-- "0..*" ItemSales
+  HubWorkloadReport "1" *-- "0..*" HubWorkloadLine
+}
+
+package "Domain" as P_Domain {
+  class Hub <<domain>>
+  class Order <<domain>>
+  class OrderItem <<domain>>
+  class Payment <<domain>>
+  class Delivery <<domain>>
+  class MenuItem <<domain>>
+  class ItemRefund <<domain>>
+  Hub "1" -- "0..*" Order : receives
+  Order "1" *-- "1..*" OrderItem : contains
+  Order "1" --> "1" Payment : has
+  Order "1" --> "0..1" Delivery : fulfilled by
+  OrderItem "0..*" --> "1" MenuItem : ordered item
+  OrderItem "1" --> "0..*" ItemRefund : receives
+}
+
+package "Data Access" as P_DA {
+  interface OrderRepository <<repository>>
+  interface HubRepository <<repository>>
+  interface DeliveryRepository <<repository>>
+}
+
+ManagementReportView --> ManagementReportController : sends manager actions
+ManagementReportController ..> P_Domain : reads (query methods only)
+ManagementReportController ..> P_DA : read-only queries
+P_DA ..> P_Domain : loads entities
+@enduml

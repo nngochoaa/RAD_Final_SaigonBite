@@ -1,0 +1,309 @@
+@startuml UC3_Final_Design_Class_Diagram
+title UC3 - 3.3.5 Final Design Class Diagram\nPrepare an Order and Mark It Ready | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam roundCorner 4
+skinparam nodesep 12
+skinparam ranksep 60
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+skinparam package {
+  BorderColor #5A6B82
+}
+hide circle
+hide empty members
+top to bottom direction
+
+' ===================== UI (VIEW) =====================
+package "UI (View)" {
+  class OrderPreparationView <<view>> {
+    -controller: OrderPreparationController
+    -staff: KitchenStaff
+    -selectedOrderId: UUID [0..1]
+    --
+    +openQueue(hubId: UUID): void
+    +selectOrder(orderId: UUID): void
+    +startPreparation(): void
+    +markReady(): void
+    +reportStockIssue(itemId: UUID, reason: String): void
+    -showQueue(queue: ActiveOrderQueue): void
+    -showOrderDetails(details: PreparationOrderDetails): void
+    -showResult(result: PreparationResult): void
+  }
+}
+
+' ===================== CONTROLLER =====================
+package "Controller" {
+  class OrderPreparationController <<controller>> {
+    -orders: OrderRepository
+    -hubs: HubRepository
+    -hubItems: HubMenuItemRepository
+    -stockIssues: StockIssueRepository
+    -transaction: UnitOfWork
+    -notifications: OrderNotificationGateway
+    -shippers: ShipperDispatchGateway
+    -officeReview: OfficeReviewGateway
+    -hubOrdering: HubOrderingGateway
+    --
+    +openActiveOrdersQueue(staff: KitchenStaff, hubId: UUID): ActiveOrderQueue
+    +selectOrder(staff: KitchenStaff, orderId: UUID): PreparationOrderDetails
+    +startPreparation(staff: KitchenStaff, orderId: UUID): PreparationResult
+    +markOrderReady(staff: KitchenStaff, orderId: UUID): PreparationResult
+    +flagOrderForReview(staff: KitchenStaff, orderId: UUID, itemId: UUID, reason: String): PreparationResult
+    -requireAssignedHub(staff: KitchenStaff, hubId: UUID): void
+    -buildOrderDetails(order: Order): PreparationOrderDetails
+  }
+
+  class ActiveOrderQueue <<DTO>> {
+    +hubId: UUID {readOnly}
+    +orders: List<PreparationOrderDetails> {readOnly}
+    +activeWorkload: Integer {readOnly}
+  }
+
+  class PreparationOrderDetails <<DTO>> {
+    +orderId: UUID {readOnly}
+    +status: OrderStatus {readOnly}
+    +acceptedAt: DateTime {readOnly}
+    +items: List<PreparationItemDetails> {readOnly}
+    +preparationPaused: Boolean {readOnly}
+  }
+
+  class PreparationItemDetails <<DTO>> {
+    +orderItemId: UUID {readOnly}
+    +itemNameAtOrder: String {readOnly}
+    +quantity: Integer {readOnly}
+    +hasOpenStockIssue: Boolean {readOnly}
+  }
+
+  class PreparationResult <<DTO>> {
+    +orderId: UUID {readOnly}
+    +code: PreparationResultCode {readOnly}
+    +newStatus: OrderStatus [0..1] {readOnly}
+    +updatedWorkload: Integer [0..1] {readOnly}
+    +hubAcceptingOrders: Boolean [0..1] {readOnly}
+  }
+
+  enum PreparationResultCode <<enumeration>> {
+    PREPARATION_STARTED
+    ORDER_READY
+    ORDER_FLAGGED
+    INVALID_STATE_TRANSITION
+  }
+
+  ActiveOrderQueue "1" *-- "0..*" PreparationOrderDetails
+  PreparationOrderDetails "1" *-- "1..*" PreparationItemDetails
+  PreparationResult ..> PreparationResultCode
+}
+
+' ===================== DOMAIN =====================
+package "Domain" {
+  class Hub <<domain>> {
+    -hubId: UUID
+    -name: String
+    -address: String
+    -capacityLimit: Integer
+    -maxDeliveryDistanceKm: Decimal
+    -/activeWorkload: Integer {readOnly}
+    -/acceptingOrders: Boolean {readOnly}
+    --
+    +getHubId(): UUID
+    +getCapacityLimit(): Integer
+    +getActiveWorkload(): Integer
+    +isAcceptingOrders(): Boolean
+  }
+
+  class KitchenStaff <<domain>> {
+    -staffId: UUID
+    -fullName: String
+    --
+    +getStaffId(): UUID
+    +getFullName(): String
+    +getAssignedHubId(): UUID
+    +reportStockIssue(item: OrderItem, reason: String): StockIssue
+  }
+
+  class Order <<domain>> {
+    -orderId: UUID
+    -status: OrderStatus
+    -placedAt: DateTime
+    -deliveryAddress: String
+    -deliveryContact: String
+    -distanceKm: Decimal
+    -itemSubtotal: Decimal
+    -deliveryFee: Decimal
+    -surcharge: Decimal
+    -voucherDiscount: Decimal
+    -acceptedAt: DateTime
+    -preparationStartedAt: DateTime [0..1]
+    -readyAt: DateTime [0..1]
+    -rejectionReason: String [0..1]
+    --
+    +getOrderId(): UUID
+    +getStatus(): OrderStatus
+    +getCustomerId(): UUID
+    +canTransitionTo(target: OrderStatus): Boolean
+    +startPreparation(): void
+    +markReady(): void
+    +isPreparationPaused(): Boolean
+    +getItems(): List<OrderItem>
+    +getItem(orderItemId: UUID): OrderItem
+  }
+
+  class OrderItem <<domain>> {
+    -orderItemId: UUID
+    -itemNameAtOrder: String
+    -quantity: Integer
+    -unitPriceAtOrder: Decimal
+    -allocatedDiscount: Decimal
+    --
+    +getOrderItemId(): UUID
+    +getItemName(): String
+    +getQuantity(): Integer
+    +getMenuItem(): MenuItem
+    +getStockIssues(): List<StockIssue>
+  }
+
+  class StockIssue <<domain>> {
+    -issueId: UUID
+    -reason: String
+    -reportedAt: DateTime
+    -reviewStatus: ReviewStatus
+    --
+    +getReason(): String
+    +getReportedAt(): DateTime
+    +getReviewStatus(): ReviewStatus
+    +isOpen(): Boolean
+  }
+
+  class MenuItem <<domain>> {
+    -menuItemId: UUID
+    -name: String
+    -description: String
+    -basePrice: Decimal
+    -isArchived: Boolean
+    --
+    +getMenuItemId(): UUID
+    +getName(): String
+  }
+
+  class HubMenuItem <<domain>> {
+    -availability: Availability
+    -updatedAt: DateTime
+    --
+    +isAvailable(): Boolean
+    +markUnavailable(): void
+    +getUpdatedAt(): DateTime
+  }
+
+  enum OrderStatus <<enumeration>> {
+    Accepted
+    Preparing
+    Ready
+    …
+  }
+
+  enum ReviewStatus <<enumeration>> {
+    Open
+    Resolved
+  }
+
+  enum Availability <<enumeration>> {
+    Available
+    Unavailable
+  }
+
+  Hub "1" -- "0..*" KitchenStaff : employs
+  Hub "1" -- "0..*" Order : receives
+  Hub "1" -- "0..*" HubMenuItem : offers
+  Order "1" *-- "1..*" OrderItem : contains
+  OrderItem "0..*" --> "1" MenuItem : ordered item
+  OrderItem "1" -- "0..*" StockIssue : affected by
+  KitchenStaff "1" -- "0..*" StockIssue : reports
+  MenuItem "1" -- "0..*" HubMenuItem : offered at
+
+  Order ..> OrderStatus
+  StockIssue ..> ReviewStatus
+  HubMenuItem ..> Availability
+}
+
+' ===================== DATA ACCESS =====================
+package "Data Access" {
+  interface UnitOfWork <<interface>> {
+    +begin(): void
+    +commit(): void
+    +rollback(): void
+  }
+  interface OrderRepository <<repository>> {
+    +findActiveByHub(hubId: UUID): List<Order>
+    +findById(orderId: UUID): Order [0..1]
+    +findByIdForUpdate(orderId: UUID): Order [0..1]
+    +save(order: Order): void
+  }
+  interface HubRepository <<repository>> {
+    +findById(hubId: UUID): Hub [0..1]
+    +findByIdForUpdate(hubId: UUID): Hub [0..1]
+  }
+  interface HubMenuItemRepository <<repository>> {
+    +findByHubAndItem(hubId: UUID, menuItemId: UUID): HubMenuItem [0..1]
+    +save(item: HubMenuItem): void
+  }
+  interface StockIssueRepository <<repository>> {
+    +save(issue: StockIssue): void
+  }
+}
+
+' ===================== EXTERNAL SERVICE PORTS =====================
+package "External Service Ports" {
+  interface OrderNotificationGateway <<interface>> {
+    +updateTracking(customerId: UUID, orderId: UUID, status: OrderStatus): void
+  }
+  interface ShipperDispatchGateway <<interface>> {
+    +notifyOrderReadyForPickup(hubId: UUID, orderId: UUID): void
+  }
+  interface OfficeReviewGateway <<interface>> {
+    +notifyOrderFlaggedForReview(orderId: UUID, itemId: UUID, reason: String): void
+  }
+  interface HubOrderingGateway <<interface>> {
+    +publishAcceptingOrders(hubId: UUID): void
+  }
+}
+
+' ===================== CROSS-LAYER RELATIONSHIPS =====================
+OrderPreparationView "1" --> "1" OrderPreparationController : controller
+
+OrderPreparationController --> "1" OrderRepository : orders
+OrderPreparationController --> "1" HubRepository : hubs
+OrderPreparationController --> "1" HubMenuItemRepository : hubItems
+OrderPreparationController --> "1" StockIssueRepository : stockIssues
+OrderPreparationController --> "1" UnitOfWork : transaction
+OrderPreparationController --> "1" OrderNotificationGateway : notifications
+OrderPreparationController --> "1" ShipperDispatchGateway : shippers
+OrderPreparationController --> "1" OfficeReviewGateway : officeReview
+OrderPreparationController --> "1" HubOrderingGateway : hubOrdering
+
+OrderPreparationController ..> Order : uses
+OrderPreparationController ..> KitchenStaff : uses
+
+OrderRepository ..> Order : loads and saves
+HubRepository ..> Hub : loads
+HubMenuItemRepository ..> HubMenuItem : loads and saves
+StockIssueRepository ..> StockIssue : saves
+
+note bottom of OrderPreparationController
+  startPreparation / markOrderReady call canTransitionTo()
+  and isPreparationPaused() first (FR-14); an invalid or
+  paused request returns INVALID_STATE_TRANSITION.
+  markOrderReady locks the hub before the order, notifies
+  the shipper and reopens a hub below its limit (FR-13).
+  flagOrderForReview records a StockIssue, marks the hub
+  item Unavailable and notifies Office Staff (FR-15, FR-16).
+end note
+@enduml

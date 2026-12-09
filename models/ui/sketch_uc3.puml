@@ -1,0 +1,15 @@
+@startsalt
+!option handwritten true
+scale 1.6
+{+
+  <b>UC3 Prepare an Order - sketch (Vũ Hùng Phi 524K0008)
+  ==
+  {+ <i>hub load bar }
+  { {+ <b>Accepted
+  <i>card: items
+  [Start preparing] } | {+ <b>Preparing
+  <i>card: timer, items
+  [Mark ready]
+  <i>paused card: stock issue note } }
+}
+@endsalt

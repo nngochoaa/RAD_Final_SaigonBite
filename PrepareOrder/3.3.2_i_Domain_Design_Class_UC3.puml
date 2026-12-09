@@ -1,0 +1,131 @@
+@startuml UC3_i_Domain_Design_Class
+title UC3 - i. Domain Design Classes\nPrepare an Order and Mark It Ready | 524K0008
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF6
+  BorderColor #3E4A5C
+  ArrowColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+}
+hide circle
+hide empty members
+
+class Hub <<domain>> {
+  -hubId: UUID
+  -name: String
+  -address: String
+  -capacityLimit: Integer
+  -maxDeliveryDistanceKm: Decimal
+  -/activeWorkload: Integer {readOnly}
+  -/acceptingOrders: Boolean {readOnly}
+  --
+  +getHubId(): UUID
+  +getCapacityLimit(): Integer
+  +getActiveWorkload(): Integer
+  +isAcceptingOrders(): Boolean
+}
+
+class KitchenStaff <<domain>> {
+  -staffId: UUID
+  -fullName: String
+  --
+  +getStaffId(): UUID
+  +getFullName(): String
+  +getAssignedHubId(): UUID
+  +reportStockIssue(item: OrderItem, reason: String): StockIssue
+}
+
+class Order <<domain>> {
+  -orderId: UUID
+  -status: OrderStatus
+  -placedAt: DateTime
+  -deliveryAddress: String
+  -deliveryContact: String
+  -distanceKm: Decimal
+  -itemSubtotal: Decimal
+  -deliveryFee: Decimal
+  -surcharge: Decimal
+  -voucherDiscount: Decimal
+  -acceptedAt: DateTime
+  -preparationStartedAt: DateTime [0..1]
+  -readyAt: DateTime [0..1]
+  -rejectionReason: String [0..1]
+  --
+  +getOrderId(): UUID
+  +getStatus(): OrderStatus
+  +getCustomerId(): UUID
+  +canTransitionTo(target: OrderStatus): Boolean
+  +startPreparation(): void
+  +markReady(): void
+  +isPreparationPaused(): Boolean
+  +getItems(): List<OrderItem>
+  +getItem(orderItemId: UUID): OrderItem
+}
+
+class OrderItem <<domain>> {
+  -orderItemId: UUID
+  -itemNameAtOrder: String
+  -quantity: Integer
+  -unitPriceAtOrder: Decimal
+  -allocatedDiscount: Decimal
+  --
+  +getOrderItemId(): UUID
+  +getItemName(): String
+  +getQuantity(): Integer
+  +getMenuItem(): MenuItem
+  +getStockIssues(): List<StockIssue>
+}
+
+class StockIssue <<domain>> {
+  -issueId: UUID
+  -reason: String
+  -reportedAt: DateTime
+  -reviewStatus: ReviewStatus
+  --
+  +getReason(): String
+  +getReportedAt(): DateTime
+  +getReviewStatus(): ReviewStatus
+  +isOpen(): Boolean
+}
+
+class MenuItem <<domain>> {
+  -menuItemId: UUID
+  -name: String
+  -description: String
+  -basePrice: Decimal
+  -isArchived: Boolean
+  --
+  +getMenuItemId(): UUID
+  +getName(): String
+}
+
+class HubMenuItem <<domain>> {
+  -availability: Availability
+  -updatedAt: DateTime
+  --
+  +isAvailable(): Boolean
+  +markUnavailable(): void
+  +getUpdatedAt(): DateTime
+}
+
+Hub "1" -- "0..*" KitchenStaff : employs
+Hub "1" -- "0..*" Order : receives
+Hub "1" -- "0..*" HubMenuItem : offers
+Order "1" *-- "1..*" OrderItem : contains
+OrderItem "0..*" --> "1" MenuItem : ordered item
+OrderItem "1" -- "0..*" StockIssue : affected by
+KitchenStaff "1" -- "0..*" StockIssue : reports
+MenuItem "1" -- "0..*" HubMenuItem : offered at
+
+note right of Order
+  Order status in UC3: Accepted -> Preparing -> Ready.
+  startPreparation() and markReady() call canTransitionTo()
+  first and reject an invalid transition; both are refused
+  while isPreparationPaused() is true (an open StockIssue).
+end note
+@enduml

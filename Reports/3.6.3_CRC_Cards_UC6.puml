@@ -1,0 +1,110 @@
+@startuml UC6_CRC_Cards
+title UC6 - 3.6.3 CRC Cards\nProduce Management Reports | 523V0003
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam roundCorner 4
+skinparam class {
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #DCE6F2
+  BorderColor #3E4A5C
+  StereotypeFontColor #3E4A5C
+  FontStyle bold
+}
+hide circle
+hide empty members
+
+class "ManagementReportView" as View <<view>> {
+  .. Responsibilities ..
+  - Show the report types: Sales, Hub Workload, Delivery Performance
+  - Capture the report type and, for Sales / Delivery Performance, the date range
+  - Show reportTypeRequired or invalidDateRange and let the manager correct it
+  - Show the report, or a no-data report (zero totals, N/A average)
+  - Show reportRetrievalError or reportCalculationError and allow retry
+  .. Collaborators ..
+  - ManagementReportController
+  - ReportParameters, ValidationResult
+  - SalesReport, HubWorkloadReport, DeliveryPerformanceReport
+}
+
+class "ManagementReportController" as Ctrl <<controller>> {
+  .. Responsibilities ..
+  - Provide the report types and the parameters each type needs
+  - Validate the report type and that start date <= end date
+  - Sales: Delivered and Paid orders in the period (Vietnam time); net line totals
+    grouped by delivery date and item (FR-24 to FR-27, A-09)
+  - Hub Workload: each hub's current workload vs capacity, with retrieval time (FR-28)
+  - Delivery Performance: success / failure counts and average valid duration (FR-29)
+  - Return NO_DATA / RETRIEVAL_FAILED / CALCULATION_FAILED; never change any record
+  .. Collaborators ..
+  - ManagementReportView
+  - Order, OrderItem, Hub, Delivery
+  - OrderRepository, HubRepository, DeliveryRepository
+}
+
+class "Order" as Order <<domain>> {
+  .. Responsibilities ..
+  - Know its status, delivery date (Vietnam time) and items
+  - Tell whether it is Delivered and Paid, so it counts as revenue (FR-25)
+  - Calculate net sales revenue without delivery fee and surcharge
+  .. Collaborators ..
+  - OrderItem
+  - Payment
+  - Delivery
+  - Hub
+}
+
+class "OrderItem" as Item <<domain>> {
+  .. Responsibilities ..
+  - Know item name, quantity, unit price and discount at order time (FR-24)
+  - Calculate line total, refunded amount and net line total (FR-25, FR-27)
+  .. Collaborators ..
+  - Order
+  - ItemRefund
+  - MenuItem
+}
+
+class "ItemRefund" as Refund <<domain>> {
+  .. Responsibilities ..
+  - Know the refund amount and when it was recorded
+  - Reduce net sales when the report is regenerated (FR-27, A-09)
+  .. Collaborators ..
+  - OrderItem
+}
+
+class "Payment" as Payment <<domain>> {
+  .. Responsibilities ..
+  - Know the payment status and refunded amount
+  - Tell whether the order is paid, so uncollected COD is excluded (A-09)
+  .. Collaborators ..
+  - Order
+}
+
+class "Delivery" as Delivery <<domain>> {
+  .. Responsibilities ..
+  - Know success / failure and pickedUpAt, deliveredAt, failedAt
+  - Tell if timestamps are valid; give the duration in minutes (FR-29)
+  .. Collaborators ..
+  - Order
+}
+
+class "Hub" as Hub <<domain>> {
+  .. Responsibilities ..
+  - Know its name and capacity limit
+  - Provide its current workload, including paused orders (FR-28, A-03)
+  .. Collaborators ..
+  - Order
+}
+
+' Layout only
+View -[hidden]right- Ctrl
+View -[hidden]down- Order
+Ctrl -[hidden]down- Hub
+Order -[hidden]right- Item
+Item -[hidden]right- Hub
+Order -[hidden]down- Refund
+Refund -[hidden]right- Payment
+Payment -[hidden]right- Delivery
+@enduml

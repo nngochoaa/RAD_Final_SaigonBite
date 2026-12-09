@@ -1,0 +1,96 @@
+@startuml seq_uc5_manage_catalogue
+!include seq_style.iuml
+title 4.3.2 UC5 Manage Brands and Menu Items - sequence diagram with data access\nAuthor: Trần Hoàng Khải - 523V0003
+
+actor Admin
+box "view" #EFF6FF
+  boundary CatalogueManagementView as V
+end box
+box "controller" #F0FDF4
+  control CatalogueManagementController as C
+end box
+box "domain" #FFFBEB
+  entity MenuItem as D
+end box
+box "dataaccess" #F5F3FF
+  participant UnitOfWork as U
+  participant BrandRepository as BR
+  participant MenuItemRepository as MR
+  participant HubMenuItemRepository as HMR
+end box
+database "SaigonBite DB" as DB
+
+== Create or update a menu item ==
+Admin -> V : fill the menu item form, press **Save**
+V -> C : save_menu_item(menu_item_id, brand_id, name, description, base_price)
+activate C
+C -> D : MenuItem(...).validate()
+note right of D : name not empty, base_price > 0
+C -> U : begin()
+U -> DB : BEGIN
+C -> BR : find_by_id(brand_id)
+BR -> DB : SELECT * FROM brands WHERE brand_id = ?
+alt brand missing or archived
+  C -> U : rollback()
+  U -> DB : ROLLBACK
+  C --> V : DomainError "Choose a valid brand" / "brand is archived"
+else brand OK
+  C -> MR : name_taken(brand_id, name, menu_item_id)
+  MR -> DB : SELECT 1 FROM menu_items WHERE brand_id = ?\nAND lower(name) = lower(?) AND menu_item_id <> ?
+  alt new item
+    C -> MR : insert(conn, item)
+    MR -> DB : INSERT INTO menu_items (menu_item_id, brand_id, name,\ndescription, base_price) VALUES (?, ?, ?, ?, ?)
+  else existing item
+    C -> MR : update(conn, item)
+    MR -> DB : UPDATE menu_items SET brand_id = ?, name = ?, description = ?,\nbase_price = ? WHERE menu_item_id = ?
+    note right of MR : past orders keep their own name and\nprice snapshot in order_items (FR-24)
+  end
+  C -> U : commit()
+  U -> DB : COMMIT
+  C --> V : "Menu item ... saved."
+end
+deactivate C
+
+== Assign the item to a hub ==
+Admin -> V : tick a hub, press **Assign**
+V -> C : assign_to_hub(hub_id, menu_item_id)
+activate C
+C -> U : begin()
+U -> DB : BEGIN
+C -> MR : find_by_id(menu_item_id)
+MR -> DB : SELECT * FROM menu_items WHERE menu_item_id = ?
+C -> HMR : assign(conn, new_id, hub_id, menu_item_id, now)
+HMR -> DB : UPDATE hub_menu_items SET availability = 'Available', updated_at = ?\nWHERE hub_id = ? AND menu_item_id = ?
+opt no row updated
+  HMR -> DB : INSERT INTO hub_menu_items (hub_menu_item_id, hub_id, menu_item_id,\navailability, updated_at) VALUES (?, ?, ?, 'Available', ?)
+end
+C -> U : commit()
+U -> DB : COMMIT
+deactivate C
+
+== Delete or archive a menu item (A-08) ==
+Admin -> V : press **Delete** on an item
+V -> C : delete_menu_item(menu_item_id)
+activate C
+C -> U : begin()
+U -> DB : BEGIN
+C -> MR : find_by_id(menu_item_id)
+MR -> DB : SELECT * FROM menu_items WHERE menu_item_id = ?
+C -> MR : has_order_history(menu_item_id)
+MR -> DB : SELECT 1 FROM order_items WHERE menu_item_id = ?
+alt item appears on past orders
+  C -> MR : archive(conn, menu_item_id)
+  MR -> DB : UPDATE menu_items SET is_archived = 1 WHERE menu_item_id = ?
+  C -> HMR : deactivate_item(conn, menu_item_id, now)
+  HMR -> DB : UPDATE hub_menu_items SET availability = 'Unavailable',\nupdated_at = ? WHERE menu_item_id = ?
+  C --> V : "... archived instead of deleted."
+else never ordered
+  C -> MR : delete(conn, menu_item_id)
+  MR -> DB : DELETE FROM menu_items WHERE menu_item_id = ?\n(hub_menu_items rows cascade)
+  C --> V : "... deleted."
+end
+C -> U : commit()
+U -> DB : COMMIT
+deactivate C
+V --> Admin : catalogue refreshed
+@enduml

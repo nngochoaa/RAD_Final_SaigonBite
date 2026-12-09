@@ -1,0 +1,155 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import notice, table %}
+{% set title = "Order food" %}
+{% set active_path = "/place-order" %}
+{% macro incentive_text(v) %}{{ v.discount_value|vnd if v.discount_type == "FixedAmount" else (v.discount_value|int ~ "%") }} off orders from {{ v.min_item_subtotal|vnd }}{% endmacro %}
+{% block content %}
+{% set customer, hub = data.customer, data.hub %}
+<div class="page-head">
+  <h1>Order food</h1>
+  {% if customer %}<p>Ordering as <strong>{{ customer.full_name }}</strong></p>{% endif %}
+</div>
+{{ notice(flash) }}
+
+<form class="card form-row" method="get" action="/place-order">
+  <div class="field grow"><label for="hub_id">Hub</label>
+    <select id="hub_id" name="hub_id" required>
+      <option value="">Choose the hub near you</option>
+      {% for h in data.hubs %}
+      <option value="{{ h.hub_id }}"{% if hub and h.hub_id == hub.hub_id %} selected{% endif %}>
+        {{ h.name }} · up to {{ h.max_delivery_distance_km }} km{% if h.is_quiet_hub %} · quiet hub{% endif %}{% if h.active_workload >= h.capacity_limit %} · full, not taking orders{% endif %}</option>
+      {% endfor %}
+    </select></div>
+  <button class="btn" type="submit">Show menu</button>
+</form>
+
+<div class="order-layout">
+<div>
+{% if customer and hub %}
+<form class="card" method="post" action="/place-order">
+  <input type="hidden" name="hub_id" value="{{ hub.hub_id }}">
+  <div class="card-head"><h3>Menu at {{ hub.name }}</h3><span class="muted">Enter a quantity for each dish you want</span></div>
+  {% if hub.active_workload >= hub.capacity_limit %}
+  <div class="notice error" role="alert">
+    <p><strong>{{ hub.name }} is at full capacity and is not taking new orders right now.</strong>
+    {% if data.quieter_hubs %}Order from a quieter hub instead:{% else %}Please try again when an order there is ready.{% endif %}</p>
+    {% if data.quieter_hubs %}<ul>
+      {% for q in data.quieter_hubs %}
+      <li><a href="/place-order?hub_id={{ q.hub_id }}">{{ q.name }}</a>
+        {% if q.is_quiet_hub %}<span class="badge ok">Quiet hub · shorter waits</span>{% endif %}
+        {% if q.incentive %}· code <strong>{{ q.incentive.code }}</strong>: {{ incentive_text(q.incentive) }}{% endif %}</li>
+      {% endfor %}
+    </ul>{% endif %}
+  </div>
+  {% elif data.incentive %}
+  <div class="notice" role="status">{% if hub.is_quiet_hub %}<span class="badge ok">Quiet hub · shorter waits</span> {% endif %}
+    Use code <strong>{{ data.incentive.code }}</strong>: {{ incentive_text(data.incentive) }}.</div>
+  {% endif %}
+  {% call table(["Dish", "#Price", "Quantity"], empty="This hub has no dishes available right now.") %}
+  {% for m in data.menu %}
+  <tr>
+    <td><strong>{{ m.name }}</strong> <span class="badge brand">{{ m.brand_name }}</span><div class="muted">{{ m.description }}</div></td>
+    <td class="num">{{ m.base_price|vnd }}</td>
+    <td><input class="qty" type="number" min="0" max="50" inputmode="numeric" aria-label="Quantity of {{ m.name }}"
+               name="qty_{{ m.hub_menu_item_id }}" value="{{ form.get("qty_" ~ m.hub_menu_item_id, "") }}"></td>
+  </tr>
+  {% endfor %}
+  {% endcall %}
+
+  <h3>Delivery &amp; payment</h3>
+  {% set chosen_address = form.get("address_id", data.addresses[0].address_id if data.addresses else "") %}
+  <div class="form-row">
+    {% if data.addresses %}
+    <div class="field grow"><label for="address_id">Saved address</label>
+      <select id="address_id" name="address_id">
+        {% for a in data.addresses %}
+        <option value="{{ a.address_id }}"{% if a.address_id == chosen_address %} selected{% endif %}>{{ a.full_address }}</option>
+        {% endfor %}
+      </select></div>
+  </div>
+  <div class="form-row">
+    {% endif %}
+    <div class="field grow"><label for="new_address">{{ "Or deliver somewhere new" if data.addresses else "Delivery address" }}</label>
+      <input id="new_address" name="new_address" value="{{ form.get("new_address", "") }}" maxlength="300" autocomplete="street-address"
+             placeholder="House number, street, ward, district (or hotel name)"{% if not data.addresses %} required{% else %} aria-describedby="new-address-help"{% endif %}>
+      {% if data.addresses %}<small id="new-address-help" class="muted">Leave empty to use the saved address.</small>{% endif %}</div>
+  </div>
+  <div class="form-row">
+    <div class="field grow"><label for="contact">Contact for the shipper</label>
+      <input id="contact" name="contact" autocomplete="tel" placeholder="Phone number, or hotel and room"
+             value="{{ form.get("contact", customer.get("phone_number") or "") }}" required></div>
+  </div>
+  <div class="form-row">
+    <div class="field"><label for="payment_method">Payment method</label>
+      <select id="payment_method" name="payment_method">
+        <option value="">Choose</option>
+        {% for method in data.payment_methods %}
+        <option value="{{ method }}"{% if method == form.get("payment_method", "") %} selected{% endif %}>
+          {{ "Cash on delivery" if method == "COD" else "Online" }}</option>
+        {% endfor %}
+      </select></div>
+    <div class="field"><label for="online_option">Online option</label>
+      <select id="online_option" name="online_option">
+        {% for option in data.online_options %}
+        <option value="{{ option }}"{% if option == form.get("online_option", "") %} selected{% endif %}>{{ option }}</option>
+        {% endfor %}
+      </select></div>
+    <div class="field"><label for="voucher_code">Voucher code <span class="muted">(optional)</span></label>
+      <input id="voucher_code" name="voucher_code" autocapitalize="characters" value="{{ form.get("voucher_code", "") }}"></div>
+  </div>
+  <div class="actions">
+    <button class="btn secondary" type="submit" name="action" value="preview">Review price</button>
+    {% if quote and not quote.voucher_error %}
+    <input type="hidden" name="quoted_total" value="{{ "%.0f"|format(quote.total_amount) }}">
+    <button class="btn large" type="submit" name="action" value="confirm">Confirm order · {{ quote.total_amount|vnd }}</button>
+    {% else %}
+    <span class="muted">Review the price to confirm your order.</span>
+    {% endif %}
+  </div>
+</form>
+{% else %}
+<p class="card empty">Choose a hub to see its menu.</p>
+{% endif %}
+</div>
+
+<aside>
+{% if quote %}
+<div class="card">
+  <h3>Price breakdown</h3>
+  {% if quote.voucher_error %}
+  <div class="notice error" role="alert">{{ quote.voucher_error }} The price below has no discount.</div>
+  {% endif %}
+  {% call table(["Dish", "#Qty", "#Line total"]) %}
+  {% for line in quote.lines %}
+  <tr><td>{{ line.name }}{% if line.allocated_discount %}<div class="muted">Voucher −{{ line.allocated_discount|vnd }}</div>{% endif %}</td>
+    <td class="num">{{ line.quantity }}</td><td class="num">{{ line.line_total|vnd }}</td></tr>
+  {% endfor %}
+  {% endcall %}
+  <table class="summary"><tbody>
+    <tr><td>Item subtotal</td><td>{{ quote.item_subtotal|vnd }}</td></tr>
+    <tr><td>Delivery fee ({{ quote.distance_km }} km)</td><td>{{ quote.delivery_fee|vnd }}</td></tr>
+    <tr><td>Surcharge</td><td>{{ quote.surcharge|vnd }}</td></tr>
+    <tr><td>Voucher {{ quote.voucher_code if quote.voucher_id else "" }}</td><td>−{{ quote.voucher_discount|vnd }}</td></tr>
+    <tr class="total-row"><td>Total</td><td>{{ quote.total_amount|vnd }}</td></tr>
+  </tbody></table>
+  <p class="muted">Deliver to {{ quote.address.full_address }}<br>
+    Payment: {{ "Cash on delivery" if quote.payment_method == "COD" else "Online (" ~ quote.online_option ~ ")" }}</p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Vouchers</h3>
+  {% for v in data.vouchers %}
+  <div class="voucher">
+    <div><code>{{ v.code }}</code>
+      <strong>{{ ("%.0f"|format(v.discount_value) ~ "% off") if v.discount_type == "Percentage" else (v.discount_value|vnd ~ " off") }}</strong></div>
+    <div class="muted">Min {{ v.min_item_subtotal|vnd }} · until {{ v.valid_until[:10] }}
+      {%- if v.hub_id %} · {{ v.hub_id }} only{% endif %}{% if v.brand_id %} · {{ v.brand_id }} only{% endif %}</div>
+  </div>
+  {% else %}
+  <p class="empty">No vouchers right now.</p>
+  {% endfor %}
+</div>
+</aside>
+</div>
+{% endblock %}

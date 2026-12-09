@@ -15,9 +15,9 @@ INSERT INTO local_customers (customer_id, phone_number, district, loyalty_points
 ('cust-local-01', '0901234567', 'District 1', 240),
 ('cust-local-02', '0909876543', 'District 3', 120);
 
-INSERT INTO foreign_tourists (customer_id, nationality, passport_number, hotel_name, preferred_currency) VALUES
-('cust-tour-01', 'United States', 'US88421901', 'Rex Hotel Saigon', 'VND'),
-('cust-tour-02', 'Japan', 'JP55102934', 'Hotel Nikko Saigon', 'VND');
+INSERT INTO foreign_tourists (customer_id, nationality, passport_number, email, hotel_name, preferred_currency) VALUES
+('cust-tour-01', 'United States', 'US88421901', 'emily.carter@example.com', 'Rex Hotel Saigon', 'VND'),
+('cust-tour-02', 'Japan', 'JP55102934', 'kenji.takahashi@example.com', 'Hotel Nikko Saigon', 'VND');
 
 INSERT INTO delivery_addresses (address_id, customer_id, full_address, latitude, longitude, is_default) VALUES
 ('addr-01', 'cust-local-01', '68 Nguyen Hue, Ben Nghe Ward, District 1, HCMC', 10.7743, 106.7035, 1),
@@ -46,6 +46,29 @@ INSERT INTO shippers (shipper_id, full_name, phone_number) VALUES
 ('shipper-01', 'Nguyen Huu Phuoc', '0912345001'),
 ('shipper-02', 'Dang Hoang Nam', '0912345002'),
 ('shipper-03', 'Bui Van Khoa', '0912345003');
+
+INSERT INTO managers (manager_id, full_name) VALUES
+('manager-01', 'Hoang Gia Linh');
+
+INSERT INTO office_staff (office_staff_id, full_name) VALUES
+('office-01', 'Ngo Thanh Truc');
+
+-- Sign-in accounts, one per person above. Demo password for every account: SaigonBite@2026
+INSERT INTO user_accounts (username, password_hash, role, person_id, is_active) VALUES
+('anh.nguyen', 'pbkdf2_sha256$200000$382b5acaa24651f26db9becabd7d69cf$62e228c65b873775a61c85d8bc148be592d726d2feb7634d94667366392f609f', 'customer', 'cust-local-01', 1),
+('bao.tran', 'pbkdf2_sha256$200000$ebac90f2d9fa42a322a2bb74d5eeaf47$b9ad3957ebc4f1530aee6f40f85a024b0efa8b27b4594e2e9ae1976743768238', 'customer', 'cust-local-02', 1),
+('emily.carter', 'pbkdf2_sha256$200000$7395063ea439a0475053c4e583a9f083$9db258594edc656012896b976eddb025d8ac22ae664facb889a27c60aa56cd5e', 'customer', 'cust-tour-01', 1),
+('kenji.takahashi', 'pbkdf2_sha256$200000$82ee83c6e4f5874fee2f1889cc45a05c$22eb8cd46032335069b8356f85e0815cf2c0222967b8a1e423ac8b01b6876c24', 'customer', 'cust-tour-02', 1),
+('hung.le', 'pbkdf2_sha256$200000$281c6aabbb345b7b737992593701a471$6e06c636365b2f35ff800201f3a5c436d71d881562924c2330c39f8c4fe9fd8c', 'kitchen_staff', 'staff-q1-01', 1),
+('mai.pham', 'pbkdf2_sha256$200000$a93f8ba48ea4dcacb15b69d320fdf7ab$071082ad4ef4a1e87f70a2fe243248706e9c6d5ae586e1e8a975d3a111a5c2cf', 'kitchen_staff', 'staff-q3-01', 1),
+('tung.vo', 'pbkdf2_sha256$200000$bbb1bc11210c6178093b5d17d8d8c3cd$25db0392ee801c9f4679b86dc2be3cbdf8830bcbaca0cde98bc5a1854ee6fbaf', 'kitchen_staff', 'staff-bt-01', 1),
+('phuoc.nguyen', 'pbkdf2_sha256$200000$f944052d6966000ccfc55939ab25f1f1$13c44b164b37a49afb5eab2b59dca6b622828cb93fdd76d29f19fa8123c07c9f', 'shipper', 'shipper-01', 1),
+('nam.dang', 'pbkdf2_sha256$200000$4309fcd8b814b2db63df177770c36044$117b34b4dbd2db6430c72d651be568d912044bb622ce012ad4d03b57fc26a765', 'shipper', 'shipper-02', 1),
+('khoa.bui', 'pbkdf2_sha256$200000$8ba7ea4d27e2ae49c191ce9951ccdcd4$5c6ae2ae65c6873dcd0f83bcdceeb0873c7fe0c0a7c40b5ef6418a970dda62eb', 'shipper', 'shipper-03', 1),
+('khai.tran', 'pbkdf2_sha256$200000$a3e6cff04aee8c7695e50c0c2b10a3a9$4c18d86adca5caecc8f798117441e0c4792811501a4952e00521fa415be5542c', 'admin', 'admin-01', 1),
+('hoa.dinh', 'pbkdf2_sha256$200000$4f5dd659bb69ca3ea444e624555241ff$d1efff3d46357af7c3d3e449270033e03f2a067dc6747e7afbb068c1170f7bdb', 'admin', 'admin-02', 1),
+('linh.hoang', 'pbkdf2_sha256$200000$b78bab01ffa74700f25a613ecdd2169a$a367cc696a1cc7390133d12f3a16d29c1fcc8ef983a28376ec96b2bdaa49411f', 'manager', 'manager-01', 1),
+('truc.ngo', 'pbkdf2_sha256$200000$b9c3e2447f11fc11fc7ce6bea4242ad8$a455efd3481eebdf3f8558c11bae7920c024d4c1255b24587a891c27b9c1570c', 'office_staff', 'office-01', 1);
 
 -- ---------------------------------------------------------------------------
 -- 3. Brands, MenuItems & Association Class HubMenuItem

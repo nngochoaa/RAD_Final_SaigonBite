@@ -1,0 +1,26 @@
+{% extends "shared/base.html" %}
+{% from "shared/macros.html" import table %}
+{% set title = "My account" %}
+{% set active_path = "/account" %}
+{% block content %}
+<div class="page-head"><h1>My account</h1></div>
+<div class="card">
+  <div class="card-head">
+    <h3>{{ user.full_name }}</h3>
+    <span class="badge brand">{{ user.role_label }}</span>
+  </div>
+  <p class="muted">Username <code>{{ user.username }}</code></p>
+  {% if not menu %}
+  <div class="notice warn">There are no pages for your role yet.</div>
+  {% endif %}
+</div>
+<div class="card">
+  <h3>What you may do</h3>
+  <p class="muted">From the CRUD Check: each operation is allowed only inside the use cases listed.</p>
+  {% call table(["Entity", "Create", "Read", "Update", "Delete / archive"]) %}
+  {% for entity, cells in permissions %}
+  <tr><td><strong>{{ entity }}</strong></td>{% for use_cases in cells %}<td>{{ use_cases }}</td>{% endfor %}</tr>
+  {% endfor %}
+  {% endcall %}
+</div>
+{% endblock %}
