@@ -93,6 +93,35 @@ def _columns(conn, table: str) -> Set[str]:
     return {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
 
 
+def _allow_discrepancy_payments(conn) -> None:
+    """UC4 3.2a added the 'Discrepancy' payment status; widen the status CHECK of payments tables made before it."""
+    if MYSQL is not None:
+        checks = conn.execute(
+            """
+            SELECT cc.CONSTRAINT_NAME AS name FROM information_schema.CHECK_CONSTRAINTS cc
+            JOIN information_schema.TABLE_CONSTRAINTS tc
+              ON tc.CONSTRAINT_SCHEMA = cc.CONSTRAINT_SCHEMA AND tc.CONSTRAINT_NAME = cc.CONSTRAINT_NAME
+            WHERE cc.CONSTRAINT_SCHEMA = DATABASE() AND tc.TABLE_NAME = 'payments'
+              AND cc.CHECK_CLAUSE LIKE '%Refunded%' AND cc.CHECK_CLAUSE NOT LIKE '%Discrepancy%'
+            """
+        ).fetchall()
+        for check in checks:
+            conn.execute(f"ALTER TABLE payments DROP CHECK `{check['name']}`")
+            conn.execute("ALTER TABLE payments ADD CHECK (status IN ('Unpaid', 'Paid', 'Discrepancy', 'Refunded'))")
+        return
+    if "Discrepancy" in conn.execute("SELECT sql FROM sqlite_master WHERE name = 'payments'").fetchone()[0]:
+        return
+    # SQLite cannot alter a CHECK: rebuild the table from schema.sql and copy the rows (no table references payments).
+    statements = [s for s in _statements(SCHEMA_PATH) if _table_of(s) == "payments"]
+    columns = ", ".join(row[1] for row in conn.execute("PRAGMA table_info(payments)").fetchall())
+    conn.execute("ALTER TABLE payments RENAME TO payments_before_discrepancy")
+    conn.execute(statements[0])  # CREATE TABLE
+    conn.execute(f"INSERT INTO payments ({columns}) SELECT {columns} FROM payments_before_discrepancy")
+    conn.execute("DROP TABLE payments_before_discrepancy")
+    for statement in statements[1:]:  # its indexes went with the old table
+        conn.execute(statement)
+
+
 def ensure_database_initialized(db_path: Optional[Path] = None) -> None:
     """Create every table from schema.sql that the database lacks, with its rows from seed.sql.
 
@@ -115,6 +144,8 @@ def ensure_database_initialized(db_path: Optional[Path] = None) -> None:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
                 for sql, params in backfill:
                     conn.execute(sql, params)
+        if "payments" in existing:
+            _allow_discrepancy_payments(conn)
         conn.commit()
     finally:
         conn.close()

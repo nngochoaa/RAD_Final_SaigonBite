@@ -68,7 +68,7 @@ class DeliverOrderController:
             self.orders.save_progress(uow.conn, order)
             self.payments.save_collection(uow.conn, payment)
         if payment.office_review_required:
-            return f"Order {order_id} delivered. The cash difference was sent to office review."
+            return f"Order {order_id} delivered. The payment is on hold as a Discrepancy until the office reconciles the cash."
         return f"Order {order_id} delivered."
 
     def report_failure(self, shipper_id: str, order_id: str, reason: str, attempts: str) -> str:

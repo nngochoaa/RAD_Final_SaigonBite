@@ -231,7 +231,7 @@ CREATE TABLE IF NOT EXISTS payments (
     order_id                VARCHAR(255) NOT NULL UNIQUE,
     collected_by_shipper_id VARCHAR(255),
     method                  VARCHAR(255) NOT NULL CHECK (method IN ('COD', 'Online')),
-    status                  VARCHAR(255) NOT NULL CHECK (status IN ('Unpaid', 'Paid', 'Refunded')),
+    status                  VARCHAR(255) NOT NULL CHECK (status IN ('Unpaid', 'Paid', 'Discrepancy', 'Refunded')),
     amount_due              REAL NOT NULL CHECK (amount_due >= 0),
     amount_collected        REAL CHECK (amount_collected >= 0),
     transaction_ref         VARCHAR(255),

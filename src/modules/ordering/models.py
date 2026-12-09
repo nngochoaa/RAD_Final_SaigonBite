@@ -139,7 +139,8 @@ class Payment:
         self.office_review_required = bool(self.office_review_required)
 
     def record_cod_collection(self, amount: float, shipper_id: str, now: str, reason: str = "") -> None:
-        """FR-19, FR-20, A-06: the shipper records the cash taken; a difference needs a reason and goes to office review."""
+        """FR-19, FR-20, A-06: matched cash makes the payment Paid; a difference needs a reason and keeps it
+        unresolved in Discrepancy status for office reconciliation (UC4 3.2a)."""
         if self.method != PaymentMethod.COD:
             return  # paid online: nothing to collect
         if amount < 0:
@@ -148,8 +149,10 @@ class Payment:
             if not reason.strip():
                 raise DomainError(f"Collected {amount:,.0f} VND but {self.amount_due:,.0f} VND is due: enter the reason.")
             self.discrepancy_reason, self.office_review_required = reason.strip(), True
-        self.status, self.amount_collected = PaymentStatus.PAID, amount
-        self.collected_by_shipper_id, self.collected_at, self.paid_at = shipper_id, now, now
+            self.status = PaymentStatus.DISCREPANCY
+        else:
+            self.status, self.paid_at = PaymentStatus.PAID, now
+        self.amount_collected, self.collected_by_shipper_id, self.collected_at = amount, shipper_id, now
 
 
 @dataclass

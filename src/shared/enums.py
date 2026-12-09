@@ -23,6 +23,7 @@ class PaymentMethod(str, Enum):
 class PaymentStatus(str, Enum):
     UNPAID = "Unpaid"
     PAID = "Paid"
+    DISCREPANCY = "Discrepancy"  # UC4 3.2a: COD cash differs from the amount due; unresolved until office review
     REFUNDED = "Refunded"
 
 
